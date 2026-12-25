@@ -1,0 +1,164 @@
+package controller
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Toastyice/ffkube/api/v1alpha1"
+)
+
+type foundFile struct {
+	Source  string // relative to the input folder
+	Size    int64
+	ModTime time.Time
+}
+
+// name identifies this version of the file, so scanning twice cannot queue
+// it twice, and a replaced file counts as new.
+func (f foundFile) name(library string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", library, f.Source, f.Size, f.ModTime.UnixNano()))
+	return library + "-" + hex.EncodeToString(sum[:8])
+}
+
+// scan lists candidate files. Hidden files and folders are skipped, since
+// download tools use them for unfinished data.
+func scan(ctx context.Context, root string, extensions []string) (found []foundFile, skipped int, err error) {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if p != root && isNotExist(err) {
+				return nil // vanished while scanning
+			}
+			return err
+		}
+		if p != root && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !hasExtension(d.Name(), extensions) {
+			return nil
+		}
+		info, err := d.Info()
+		if isNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if !utf8.ValidString(rel) {
+			skipped++ // cannot be stored in the Kubernetes API
+			return nil
+		}
+		if info.Size() > 0 {
+			found = append(found, foundFile{Source: rel, Size: info.Size(), ModTime: info.ModTime()})
+		}
+		return nil
+	})
+	return found, skipped, err
+}
+
+func hasExtension(name string, extensions []string) bool {
+	ext := strings.TrimPrefix(filepath.Ext(name), ".")
+	return ext != "" && slices.ContainsFunc(extensions, func(e string) bool {
+		return strings.EqualFold(strings.TrimPrefix(e, "."), ext)
+	})
+}
+
+// settler remembers since when each file has been unchanged. It starts over
+// when the operator restarts, which only costs one settle time.
+type settler map[string]seen
+
+type seen struct {
+	size    int64
+	modTime time.Time
+	since   time.Time
+}
+
+// settled returns the files that have not changed for the given time and
+// forgets files that are gone.
+func (s settler) settled(found []foundFile, wait time.Duration, now time.Time) []foundFile {
+	var out []foundFile
+	current := make(map[string]bool, len(found))
+	for _, f := range found {
+		current[f.Source] = true
+		old, ok := s[f.Source]
+		if !ok || old.size != f.Size || !old.modTime.Equal(f.ModTime) {
+			old = seen{size: f.Size, modTime: f.ModTime, since: now}
+			s[f.Source] = old
+		}
+		if now.Sub(old.since) >= wait {
+			out = append(out, f)
+		}
+	}
+	for name := range s {
+		if !current[name] {
+			delete(s, name)
+		}
+	}
+	return out
+}
+
+// checkOverlap rejects libraries that share folders other than the output. They would convert the
+// same files or mix up each other's staging and trash.
+func checkOverlap(lib *v1alpha1.MediaLibrary, all []v1alpha1.MediaLibrary) error {
+	for i := range all {
+		other := &all[i]
+		if other.Name == lib.Name || !other.DeletionTimestamp.IsZero() {
+			continue
+		}
+		for _, p := range folders(&lib.Spec) {
+			for _, q := range folders(&other.Spec) {
+				if p.field == "outputPath" && q.field == "outputPath" && path.Clean(p.path) == path.Clean(q.path) {
+					continue // publishing never overwrites a file
+				}
+				if overlap(p.path, q.path) {
+					return fmt.Errorf("%s overlaps with %s of library %s", p.field, q.field, other.Name)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+type folder struct{ field, path string }
+
+func folders(s *v1alpha1.MediaLibrarySpec) []folder {
+	return []folder{{"inputPath", s.InputPath}, {"outputPath", s.OutputPath}, {"stagingPath", s.StagingPath}, {"trash.path", s.Trash.Path}}
+}
+
+func overlap(a, b string) bool {
+	a, b = path.Clean(a)+"/", path.Clean(b)+"/"
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// checkPaths rejects folders outside the share and folders inside each other.
+func checkPaths(s *v1alpha1.MediaLibrarySpec) error {
+	paths := folders(s)
+	for i, p := range paths {
+		if !filepath.IsLocal(p.path) || path.Clean(p.path) == "." {
+			return fmt.Errorf("%s must be a folder below the media share", p.field)
+		}
+		for _, q := range paths[:i] {
+			if overlap(p.path, q.path) {
+				return fmt.Errorf("%s and %s overlap", q.field, p.field)
+			}
+		}
+	}
+	return nil
+}

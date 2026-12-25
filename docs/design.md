@@ -1,0 +1,241 @@
+# Design
+
+How ffkube works, and why. For use, see [installation](install.md) and [usage](usage.md).
+
+## Goals
+
+- One Kubernetes Job per file, and at most one conversion per node.
+- Never remove an original before its replacement is verified.
+- Configuration in Git, a visible queue in `kubectl`, no database.
+
+Not planned: a flow editor, scripting, plugins, user accounts, a web UI, and
+splitting one file across nodes. Splitting finishes a single file sooner, but adds
+merging and seams. With a queue of files, one whole file per node already keeps
+all nodes busy.
+
+## Overview
+
+```
+in/ ──scan──> operator ──creates──> Transcode ──creates──> Job (max 1 per node)
+                                                            │
+     probe → plan → encode to node disk → verify → original to trash → publish to out/
+```
+
+| Resource | Meaning | Created by |
+|---|---|---|
+| `TranscodeProfile` | how to convert | you |
+| `MediaLibrary` | which folders, which profile | you |
+| `Transcode` | one file, with progress and result | the operator |
+
+There are two programs in two images. The **operator** scans folders, manages the
+queue and creates Jobs; it mounts the share read-only. The **converter** runs in
+the Jobs with ffmpeg. It needs write access to the share, but gets no
+Kubernetes credentials, because it opens files from unknown sources.
+
+## Finding files
+
+The operator scans at intervals. File-change events do not reliably cross NFS when
+another machine writes the file. A file is queued once its size and
+modification time have been stable for `settleTime`.
+
+The name of a `Transcode` is a hash of library, path, size and modification
+time, so that a repeated scan cannot queue the same file twice. Successful ones
+expire. **Failed ones do not**, or the next scan would try the same broken file
+again, forever.
+
+## One conversion per node
+
+1. The operator creates a Job only when a ready, schedulable node is free. The
+   queue therefore stays in `Transcode` objects, not in a pile of pending pods.
+2. Each pod has a required anti-affinity rule against other conversions, so the
+   scheduler refuses a second one even if the operator has a bug.
+
+All libraries share the nodes. The highest priority goes first, then the oldest
+file. A running conversion is never interrupted for another one.
+
+Thousands of files can wait. The operator therefore reads the entries from its own
+cache and asks the API server only about a file that it is about to start or change:
+with 10,000 waiting files that is about 12 requests a minute instead of 20,000, and at
+most 134 MB of memory instead of 204 MB. An hour after a success or a report the Job is
+removed with its pod and log, because it is several times as large as the entry, which
+has the result. A failed Job stays with its log.
+
+A profile can ask for more CPU and memory than some nodes have. The queue then
+compares each file with the free nodes and counts on the smallest one that is large
+enough. So a file that waits for the only large node does not hold up the
+others. It knows the size of a node, but not what other pods use; the scheduler
+decides that. A file that is too large for every node gets no Job, and its
+status says why.
+
+If a node is drained, its file starts again elsewhere, and this does not count as a
+failure. If a node dies, its file waits until Kubernetes confirms that the pod
+is gone. That is slower, but there are never two writers.
+
+## Statistics
+
+The totals of a library are in its status, because entries are removed after a week and
+metrics start again at 0 with the operator. Each file must count once, but the totals
+and the entry are two objects that cannot change together. So the operator saves the new
+totals along with a list of the entries that are new in them, then marks these entries
+with `ffkube.io/counted`, and drops them from the list at the next scan. If it stops in
+between, the list says what is counted already. An entry is not removed before it is
+marked, unless a user deletes it.
+
+## When may the original be moved?
+
+ffmpeg's exit code is not enough. With an input that was cut off at 60%, ffmpeg
+ended with exit code 0 and a short output. With a full disk, its progress still
+said `end`. So the converter works in this order:
+
+1. Read the source completely, and refuse it if content is missing at the end.
+2. Choose tracks by index. A pattern might match nothing.
+3. Encode to the node's disk.
+4. Compare the tracks, codecs, languages and real durations of the result with the source.
+5. Copy the result to the staging folder, on the same share as the output.
+6. Write a small state file next to it.
+7. Move the original to the trash. This is a rename, so it is quick.
+8. Give the staged file its final name. It appears complete, in one step, and never
+   replaces an existing file.
+9. Remove the staged file, but keep the small state file for a week. If Kubernetes stops
+   the pod before it could report the success, the next one finds the state and does
+   not complain about the missing original.
+
+**Why publishing comes last:** another program may take a finished file out of the
+output folder within moments. If the converter published first and then crashed,
+the retry would find neither the output nor a sign of success, and would encode
+again. With the state file, a retry continues where the last run stopped.
+
+Trash is grouped by day, because moving a file keeps its old modification time.
+Old days are removed after a successful conversion.
+
+Files such as `ep.avi` and `ep.mp4` would both become `ep.mkv`. Only one of them is converted
+at a time. The other waits, and is then refused before encoding, because the name is taken.
+
+## Rules worth knowing
+
+| Situation | What happens |
+|---|---|
+| No audio track has a wanted language | keep all audio and warn, or fail, as the profile says |
+| Lossless audio | decided per track by codec and profile, so lossy tracks are not encoded again |
+| Same codec, but hardly smaller | keep the original video (`minSavingPercent`) |
+| Text subtitles that the container cannot store | converted to SRT for MKV, to plain MP4 subtitles for MP4 |
+| Other subtitles that it cannot store | removed with a warning, or refused, as the profile says |
+| Audio that it cannot store | refused before encoding, because a video without its sound is useless |
+| HDR10 | refused, or converted with `hdr: Keep`; colours and brightness data must then be the same |
+| Interlaced | converted as it is, with a warning if marked so; refused or deinterlaced if the profile has `interlaced` |
+| HDR10+, HLG, Dolby Vision | refused, because converting them would lose data or ruin the colours |
+
+Files often store HDR data only in the video itself, not in the header. So the
+converter also looks at the first frames, both of the source and of the result.
+ffmpeg drops the extra data of HDR10+ without a warning.
+
+If the profile asks for it, interlacing is decided from the pictures. The label only
+counts if they show nothing clear. ffmpeg also takes fine patterns for interlaced video. A
+high threshold avoids that, but then misses scenes with little motion. So the converter
+uses a low one and looks at which half-picture comes first: in real interlaced video it is
+always the same one, in a false alarm it keeps changing.
+
+On an NTSC DVD with a film, one of every five half-pictures is a repeat. `RestoreFilm` needs to see that in
+most samples, and a rate of 29.97. Without this check it would remove real pictures.
+
+MP4 needs more care than MKV. ffmpeg drops languages that have no code of three letters,
+labels MP2 audio as MP3, and names H.265 in a way that Apple devices refuse. The
+plan corrects or refuses these before encoding starts. MP4 also stores chapter
+names and the time code as extra tracks, which the check of the result accepts.
+
+Each encoder gets its own block in the profile: `x265:`, `svtav1:`, `x264:` or `vp9:`. Quality numbers mean
+different things in different encoders, so a shared `crf` field would invite mistakes.
+There is no field for extra ffmpeg arguments, because it would bypass the checks.
+
+Options that only one encoder has, such as `aqMode`, are typed fields in its block.
+ffmpeg only warns about an x265 option it does not know, and x265 silently ignores
+some that do not fit the preset. The CRD refuses both, before a conversion starts.
+
+x265 creates no thread pool in a container unless its size is set, because it may
+not read the processor layout there. In a small test with 6 cores that was 21
+frames per second instead of 35. The converter therefore always sets it.
+
+SVT-AV1 has a level of parallelism instead of a number of threads, and would choose it from
+the cores of the node. The converter sets it from the cores that the container may use. In
+a small test, higher levels needed up to 1.8 times the memory, and all gave the same video.
+The encoder writes no settings into the video, so the tests check that each option changes
+the result. `fastDecode` is refused with preset 9, where it changed nothing.
+
+VP9 is encoded with libvpx in one pass, with a constant quality: `-crf` and the bitrate 0.
+With a bitrate, `crf` is only the best quality allowed: with 200k, a test file had 80 kB
+instead of about 10 MB. This ffmpeg uses 0 if nothing is said, and the converter says it
+anyway. The usual advice for VP9 is two passes. In one pass, libvpx ignored the look-ahead,
+alternate reference frames and noise reduction: each setting gave the same video, at every speed.
+So the profile has no fields for them. The converter turns the look-ahead off, because the
+encoder otherwise keeps 25 frames in memory that it never uses: 578 MB became 363 MB for 1080p
+with 10 bits. A test fails if a new libvpx starts to use the look-ahead.
+
+libvpx is slow unless it is told how to use several cores. In a 1080p test with 6 cores,
+one thread took 17 seconds, six threads still 17, and six threads with row multithreading
+(`-row-mt`) 6. ffmpeg would take the number of threads from the cores of the node, so the
+converter sets it from the cores that the container may use, at most 16, as the encoder
+warns about more. Row multithreading changes the video slightly once there is more than one
+thread; size and quality stayed within 0.5%. The number of threads beyond that changes
+nothing. Tiles split the picture into columns that can be encoded and decoded side by side.
+The converter sets the most that VP9 allows for the width of the result: 2 tiles for 480p,
+4 for 1080p, 8 for 4K. That is also what the encoder chooses by itself. In small tests the
+number of tiles changed the size by up to 14%, in both directions and without a clear trend.
+
+`speed` goes from 1 to 4. Lower numbers gave a slightly better picture and a larger file at
+the same `crf`. With 0, encoding took twice as long as with 1 for nearly the same
+file. 5 was slower than 4, gave a worse picture, and did not use row multithreading.
+`tuneContent: Screen` and the `aqMode` for 360° video or live streams are not offered: the
+first changed nothing, the others are made for something else.
+
+HDR10 data is not stored in a VP9 video itself, only in the file around it. Both MKV and MP4
+kept it in tests, from sources with the data in the header or only in the frames. 10-bit VP9 is
+profile 2 of the format, which ffmpeg selects by itself. In MP4, ffmpeg labels the video `vp09`.
+
+ffmpeg counts the distance of keyframes in frames. The profile has seconds, because
+deinterlacing can change the frame rate.
+
+x264 takes one and a half threads for each core, and would count the cores of the node.
+The converter gives it that number for the cores that the container may use.
+
+The rules of the `x264` block come from tests with ffmpeg 9.1 and x264 core 165:
+
+- `crf` above 51 gave the same video as 51. With 8 bits, 0 is lossless, in a profile that
+  few players know. So 1 to 51 is allowed, also with 10 bits, where 0 would work.
+- `aqStrength` alone changed nothing with preset `ultrafast` or tune `psnr`, which turn the
+  mode off. A strength of 0 turned a mode off again.
+- `psyRd` changed nothing with the presets `ultrafast`, `superfast` and `veryfast`, and
+  with tune `psnr` or `ssim`. With `faster`, only `trellis` had an effect; the whole block
+  is refused there, to keep the rule simple. x264 sets `trellis` to 0 if it gets only
+  `rd`, also if the tune had set it. So both are required.
+- x264 failed to start with `profile` and 10 bits. Options of the block win over
+  `profile`: with `baseline` and `bframes: 3` the video was not baseline.
+- `profile: high` would change nothing, because it is the most that x264 uses for 8 bits
+  by itself. So it does not exist. Preset `ultrafast` makes baseline videos anyway.
+- Values out of range, such as 17 refs, were silently changed to the nearest allowed one.
+- With 10 bits, the data of HDR10 arrived in MKV and MP4, from the header and from frames.
+
+If a video does not fit the `level`, x264 only prints a message and writes the level into
+the file anyway. A device may then fail to play it. So the plan checks the three limits
+that x264 checks: the size of a picture, the pictures per second, and how many pictures
+a player must remember. It refuses a video that breaks one of the first two, and lowers
+`refs` for the third. ffmpeg does that already for the refs of a preset, but not for
+`refs` of the profile. The numbers are those of the standard, and x264 printed the same
+ones for every level that a profile can name. Levels above 4.2 are left out: they are
+for 4K, which devices without H.265 rarely play.
+
+For a file whose frame rate changes, ffmpeg tells x264 a higher rate than the average that
+the plan knows. x264 may then still print that message, which appears as a warning.
+
+Opus knows one arrangement of speakers for each number of channels. DTS and TrueHD often
+use another, 5.1 with side instead of rear speakers, and the encoder then stops. The plan
+names the new arrangement, which keeps every channel. It also limits the volume when
+channels are mixed. ffmpeg does that only for some codecs, and up to 2.4 times full
+volume came out of a loud 5.1 track.
+
+## Code
+
+`internal/plan` turns facts about a file and a profile into ffmpeg arguments. It
+touches no files, so every rule can be tested in milliseconds. Each encoder has its
+own file there, and `container.go` says what each file format can store. The
+converter is tested with real ffmpeg and generated clips, and the operator with a
+real API server, scheduler and Job controller.

@@ -1,0 +1,29 @@
+# The media share. Fill in your NFS server and path. The input, output,
+# staging and trash folders of a library must all be on this one share.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ffkube-media
+spec:
+  capacity: { storage: 1Ti } # not enforced for NFS
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  # Version 4 makes file locks work across nodes. "hard" waits for the NAS
+  # instead of failing in the middle of a write.
+  mountOptions: [nfsvers=4.1, hard]
+  claimRef: { namespace: ffkube, name: media }
+  nfs:
+    server: nas.example
+    path: /path/to/media
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+  namespace: ffkube
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: ffkube-media
+  resources: { requests: { storage: 1Ti } }

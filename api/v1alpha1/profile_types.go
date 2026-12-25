@@ -1,0 +1,244 @@
+package v1alpha1
+
+import (
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+const KindTranscodeProfile = "TranscodeProfile"
+
+// TranscodeProfile describes how files are converted. A running conversion
+// keeps the settings it was started with.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:categories=media
+type TranscodeProfile struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec TranscodeProfileSpec `json:"spec"`
+}
+
+type TranscodeProfileSpec struct {
+	// Container is the file format of the output. mkv stores nearly everything.
+	// mp4 plays on more devices, but has no picture subtitles, fonts or styled
+	// subtitles, and not every kind of audio.
+	Container Container `json:"container"`
+	// Skip selects files that are moved to the output unchanged.
+	Skip *SkipRule `json:"skip,omitempty"`
+
+	Video       VideoSpec        `json:"video"`
+	Audio       AudioSpec        `json:"audio,omitempty"`
+	Subtitles   SubtitleSpec     `json:"subtitles,omitempty"`
+	Attachments AttachmentPolicy `json:"attachments,omitempty"`
+	Verify      VerifySpec       `json:"verify,omitempty"`
+
+	// Resources of the conversion. What is not set comes from the operator.
+	Resources ResourcesSpec `json:"resources,omitempty"`
+}
+
+// ResourcesSpec works as for any container. Local disk is not listed, because
+// it follows from the size of each file.
+// +kubebuilder:validation:XValidation:rule="!has(self.requests) || !has(self.limits) || !has(self.requests.cpu) || !has(self.limits.cpu) || quantity(string(self.requests.cpu)).compareTo(quantity(string(self.limits.cpu))) <= 0",message="requests.cpu must not be higher than limits.cpu"
+// +kubebuilder:validation:XValidation:rule="!has(self.requests) || !has(self.limits) || !has(self.requests.memory) || !has(self.limits.memory) || quantity(string(self.requests.memory)).compareTo(quantity(string(self.limits.memory))) <= 0",message="requests.memory must not be higher than limits.memory"
+type ResourcesSpec struct {
+	// Requests are kept free for the conversion. A file waits until a node of
+	// this size has no other conversion.
+	Requests ResourceAmounts `json:"requests,omitempty"`
+	// Limits are the most it may use. Without a CPU limit it uses all idle cores.
+	// Above the memory limit it is stopped.
+	Limits ResourceAmounts `json:"limits,omitempty"`
+}
+
+// +kubebuilder:validation:XValidation:rule="!has(self.cpu) || sign(quantity(string(self.cpu))) > 0",message="cpu must be more than 0"
+// +kubebuilder:validation:XValidation:rule="!has(self.memory) || quantity(string(self.memory)).compareTo(quantity('256Mi')) >= 0",message="memory must be at least 256Mi; is the unit missing?"
+type ResourceAmounts struct {
+	CPU    *resource.Quantity `json:"cpu,omitempty"`
+	Memory *resource.Quantity `json:"memory,omitempty"`
+}
+
+// +kubebuilder:validation:Enum=mkv;mp4
+type Container string
+
+const (
+	ContainerMKV Container = "mkv"
+	ContainerMP4 Container = "mp4"
+)
+
+// SkipRule matches when the video codec is listed and the file is smaller
+// than MaxSize.
+type SkipRule struct {
+	// +kubebuilder:validation:MinItems=1
+	Codecs  []string          `json:"codecs"`
+	MaxSize resource.Quantity `json:"maxSize"`
+}
+
+// VideoSpec has settings for every encoder, and one block for the encoder
+// itself. Options that only one encoder knows, and numbers that mean something
+// else in each of them, belong in that block.
+// +kubebuilder:validation:XValidation:rule="[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9)].exists_one(set, set)",message="exactly one encoder block (x265, svtav1, x264 or vp9) is required"
+// +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || self.pixelFormat == 'yuv420p10le'",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
+// +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || self.pixelFormat == 'yuv420p'",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
+// +kubebuilder:validation:XValidation:rule="!has(self.deinterlace) || (has(self.interlaced) && self.interlaced == 'Deinterlace')",message="the deinterlace block needs interlaced: Deinterlace"
+type VideoSpec struct {
+	// PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit).
+	// +kubebuilder:validation:Enum=yuv420p;yuv420p10le
+	PixelFormat string `json:"pixelFormat"`
+	// MaxWidth scales wider videos down. Smaller videos are never enlarged.
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:MultipleOf=2
+	MaxWidth int32 `json:"maxWidth,omitempty"`
+
+	// HDR decides about HDR10 videos. Refuse, the default, leaves them where they
+	// are. Keep converts them, and checks that colours and brightness data are
+	// still there. Other kinds, such as HDR10+, HLG and Dolby Vision, are always
+	// refused.
+	HDR HDRPolicy `json:"hdr,omitempty"`
+
+	// Interlaced decides about videos whose frames are made of two half-pictures,
+	// such as TV recordings and many DVDs. Ignore, the default, converts them like
+	// any other, which can ruin them if they are also scaled. Refuse leaves them
+	// where they are. Deinterlace makes one full picture of each frame. The last
+	// two look at some frames of every file, which takes a few seconds.
+	Interlaced InterlacedPolicy `json:"interlaced,omitempty"`
+	// Deinterlace has details that rarely need a change. It is only allowed with
+	// interlaced: Deinterlace.
+	Deinterlace *DeinterlaceSpec `json:"deinterlace,omitempty"`
+
+	// Exactly one encoder block must be set. X265 makes H.265 videos.
+	X265 *X265Spec `json:"x265,omitempty"`
+	// SVTAV1 makes AV1 videos. They are often smaller than H.265 at the same
+	// quality, but older devices cannot play them.
+	SVTAV1 *SVTAV1Spec `json:"svtav1,omitempty"`
+	// X264 makes H.264 videos. They are larger than H.265 or AV1 at the same
+	// quality, but nearly every device can play them, also old ones. That is
+	// only true for the 8-bit pixelFormat: with 10 bits, few devices can.
+	X264 *X264Spec `json:"x264,omitempty"`
+	// VP9 makes VP9 videos, for devices that play VP9 but not AV1. For everything
+	// else AV1 is usually the better choice, and its encoder was faster in tests.
+	VP9 *VP9Spec `json:"vp9,omitempty"`
+}
+
+// +kubebuilder:validation:Enum=Refuse;Keep
+type HDRPolicy string
+
+const (
+	HDRRefuse HDRPolicy = "Refuse"
+	HDRKeep   HDRPolicy = "Keep"
+)
+
+// +kubebuilder:validation:Enum=Ignore;Refuse;Deinterlace
+type InterlacedPolicy string
+
+const (
+	InterlacedIgnore      InterlacedPolicy = "Ignore"
+	InterlacedRefuse      InterlacedPolicy = "Refuse"
+	InterlacedDeinterlace InterlacedPolicy = "Deinterlace"
+)
+
+type DeinterlaceSpec struct {
+	// Filter fills in the missing lines. The names are those of ffmpeg. bwdif is
+	// the default and a good choice. yadif is older and very common. w3fdif was made
+	// by the BBC. estdif follows slanted edges and needs much more CPU time.
+	Filter DeinterlaceFilter `json:"filter,omitempty"`
+	// Output decides which pictures the result has. SameRate, the default, makes one
+	// of every two half-pictures. DoubleRate makes one of each, so motion stays as
+	// smooth as on TV, but encoding takes twice as long. RestoreFilm is for films on
+	// NTSC DVDs: it finds the original 24 pictures per second, and refuses
+	// interlaced videos that were not made from film.
+	Output DeinterlaceOutput `json:"output,omitempty"`
+}
+
+// +kubebuilder:validation:Enum=SameRate;DoubleRate;RestoreFilm
+type DeinterlaceOutput string
+
+const (
+	DeinterlaceSameRate    DeinterlaceOutput = "SameRate"
+	DeinterlaceDoubleRate  DeinterlaceOutput = "DoubleRate"
+	DeinterlaceRestoreFilm DeinterlaceOutput = "RestoreFilm"
+)
+
+// +kubebuilder:validation:Enum=bwdif;yadif;w3fdif;estdif
+type DeinterlaceFilter string
+
+const (
+	DeinterlaceBwdif  DeinterlaceFilter = "bwdif"
+	DeinterlaceYadif  DeinterlaceFilter = "yadif"
+	DeinterlaceW3fdif DeinterlaceFilter = "w3fdif"
+	DeinterlaceEstdif DeinterlaceFilter = "estdif"
+)
+
+// CRFRule sets the quality for videos of at least MinWidth. How far Value may
+// go depends on the encoder.
+type CRFRule struct {
+	// +kubebuilder:validation:Minimum=0
+	MinWidth int32 `json:"minWidth"`
+	// +kubebuilder:validation:Minimum=0
+	Value int32 `json:"value"`
+}
+
+// +kubebuilder:validation:Enum=KeepAll;Fail
+type NoMatchPolicy string
+
+const (
+	NoMatchKeepAll NoMatchPolicy = "KeepAll"
+	NoMatchFail    NoMatchPolicy = "Fail"
+)
+
+type SubtitleSpec struct {
+	// KeepLanguages works as for audio, but if nothing matches, no
+	// subtitles are kept.
+	KeepLanguages []string `json:"keepLanguages,omitempty"`
+	// WhenUnsupported applies to subtitles in a wanted language that the container
+	// cannot store, such as picture subtitles in mp4. Remove, the default, leaves
+	// them out with a warning. Fail refuses the file, which stays where it is.
+	WhenUnsupported UnsupportedPolicy `json:"whenUnsupported,omitempty"`
+}
+
+// +kubebuilder:validation:Enum=Remove;Fail
+type UnsupportedPolicy string
+
+const (
+	UnsupportedRemove UnsupportedPolicy = "Remove"
+	UnsupportedFail   UnsupportedPolicy = "Fail"
+)
+
+// +kubebuilder:validation:Enum=Keep;Remove
+type AttachmentPolicy string
+
+const (
+	AttachmentsKeep   AttachmentPolicy = "Keep"
+	AttachmentsRemove AttachmentPolicy = "Remove"
+)
+
+type VerifySpec struct {
+	// MaxDurationDrift is how far the output may differ from the source.
+	// Default 2s.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:Pattern=`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`
+	MaxDurationDrift *metav1.Duration `json:"maxDurationDrift,omitempty"`
+	// MinSavingPercent keeps the original video if re-encoding a file that
+	// already has the target codec saves less than this. 0 disables it.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=99
+	MinSavingPercent int32 `json:"minSavingPercent,omitempty"`
+	// VMAF measures how close the new video looks to the original. It is off
+	// unless this block is set; "vmaf: {}" uses the defaults. The score is only
+	// shown, it never decides what happens to a file.
+	VMAF *VMAFSpec `json:"vmaf,omitempty"`
+}
+
+type VMAFSpec struct {
+	// EveryNthFrame is how many frames share one measurement. 1 measures
+	// every frame and takes longest.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +kubebuilder:default=5
+	EveryNthFrame int32 `json:"everyNthFrame,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+type TranscodeProfileList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []TranscodeProfile `json:"items"`
+}

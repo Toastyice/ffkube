@@ -1,0 +1,36 @@
+# Every option of the VP9 encoder libvpx, to copy from. The values work together,
+# but they are examples and no recommendation. Only speed and crf are required.
+# It is not installed with the other profiles. For everything outside of the
+# vp9 block, see example-all-options.yaml.
+#
+# VP9 is for devices that play VP9 but not AV1. For everything else, AV1 is
+# usually the better choice, see example-av1.yaml.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-vp9
+spec:
+  container: mkv
+  skip:
+    codecs: [vp9]
+    maxSize: 500Mi
+
+  video:
+    pixelFormat: yuv420p          # many older devices play VP9 only with 8 bits
+
+    vp9:                          # instead of x265; a profile has exactly one encoder
+      speed: 2                    # 1 to 4: lower numbers take longer and give a better picture
+      crf:                        # 0 (best) to 63; not comparable with the numbers of x265 or AV1
+        - { minWidth: 1801, value: 33 }   # first match on source width wins
+        - { minWidth: 0,    value: 31 }   # the last rule must have minWidth 0
+
+      # The rest is for fine tuning. All of these change the file size a lot.
+      tuneContent: Film           # keeps more of the grain, and makes larger files
+      aqMode: Variance            # moves bits between the areas of a picture: Variance by how
+                                  # busy an area is, Complexity by how hard it is to encode; default off
+      sharpness: 1                # 0 (default) to 7: keeps more fine detail and noise, and
+                                  # makes much larger files
+      keyframeSeconds: 5          # how far apart the points are that a player can jump to
+
+  audio: {}                       # keeps all tracks
+  subtitles: {}

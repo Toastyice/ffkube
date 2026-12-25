@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A cube, as in Kubernetes. The left side is a film strip, the right side says ff. -->
+  <rect width="512" height="512" rx="104" fill="#10241c"/>
+  <g stroke="#10241c" stroke-width="10" stroke-linejoin="round">
+    <path d="M256 72 L416 164 L256 256 L96 164 Z" fill="#a7f0c4"/>
+    <path d="M96 164 L256 256 L256 440 L96 348 Z" fill="#1f8a55"/>
+    <path d="M416 164 L256 256 L256 440 L416 348 Z" fill="#3fc47f"/>
+  </g>
+  <!-- Film holes, slanted like the left side -->
+  <g fill="#10241c">
+    <path d="M116 196 l24 13.8 v26 l-24 -13.8 Z"/>
+    <path d="M164 223.6 l24 13.8 v26 l-24 -13.8 Z"/>
+    <path d="M212 251.2 l24 13.8 v26 l-24 -13.8 Z"/>
+    <path d="M116 311 l24 13.8 v26 l-24 -13.8 Z"/>
+    <path d="M164 338.6 l24 13.8 v26 l-24 -13.8 Z"/>
+    <path d="M212 366.2 l24 13.8 v26 l-24 -13.8 Z"/>
+  </g>
+  <!-- "ff" in a 100 x 100 square, slanted like the right side -->
+  <g transform="matrix(1.6 -0.92 0 1.84 256 256)" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31 80 V36 Q31 21 46 21 M20 47 H43"/>
+    <path d="M65 80 V36 Q65 21 80 21 M54 47 H77"/>
+  </g>
+</svg>

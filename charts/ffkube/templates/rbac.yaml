@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "ffkube.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "ffkube.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [ffkube.io]
+    resources: [transcodeprofiles, medialibraries]
+    verbs: [get, list, watch]
+  - apiGroups: [ffkube.io]
+    resources: [transcodes]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [ffkube.io]
+    resources: [medialibraries/status, transcodes/status]
+    verbs: [patch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "ffkube.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "ffkube.name" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "ffkube.name" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Nodes do not belong to a namespace. Read-only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "ffkube.name" . }}-nodes
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "ffkube.name" . }}-nodes
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "ffkube.name" . }}-nodes
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "ffkube.name" . }}
+    namespace: {{ .Release.Namespace }}

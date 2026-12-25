@@ -1,0 +1,58 @@
+package convert
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/Toastyice/ffkube/internal/plan"
+)
+
+const (
+	PreviewConvert = "convert"
+	PreviewMove    = "move"
+	PreviewRefuse  = "refuse"
+)
+
+// Preview is what Convert would do with a file.
+type Preview struct {
+	Action string `json:"action"`
+	// Reason says why the file would be moved or refused.
+	Reason string `json:"reason,omitempty"`
+	Output string `json:"output,omitempty"`
+	// SourceVideo and OutputVideo look like "h264 2560x1440".
+	SourceVideo string   `json:"sourceVideo,omitempty"`
+	OutputVideo string   `json:"outputVideo,omitempty"`
+	Dropped     []string `json:"dropped,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+}
+
+// Preview changes nothing and works on a read-only share. It reads only the
+// start of the file, so damage further inside is not found. A file that can
+// never be converted is a result here; an error means that it may be retried.
+func (c *Converter) Preview(ctx context.Context, req Request) (*Preview, error) {
+	_, info, pl, err := c.inspect(ctx, req)
+	if err != nil && !Permanent(err) {
+		return nil, err
+	}
+	p := &Preview{}
+	if info != nil {
+		p.SourceVideo = describeVideo(info)
+	}
+	if err != nil {
+		p.Action, p.Reason = PreviewRefuse, err.Error()
+		return p, nil
+	}
+	p.Output = OutputName(req.Source, pl)
+	p.Dropped, p.Warnings = pl.Dropped, pl.Warning
+	if pl.Move {
+		p.Action, p.Reason, p.OutputVideo = PreviewMove, pl.Reason, p.SourceVideo
+		return p, nil
+	}
+	p.Action = PreviewConvert
+	p.OutputVideo = describeOutput(pl)
+	return p, nil
+}
+
+func describeOutput(pl *plan.Plan) string {
+	return fmt.Sprintf("%s %dx%d", pl.Video().Codec, pl.Width, pl.Height)
+}

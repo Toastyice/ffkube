@@ -1,0 +1,65 @@
+image:
+  # Conversions use the image next to it, with the same version:
+  # .../operator:v1 starts .../converter:v1.
+  repository: ghcr.io/toastyice/ffkube/operator
+  tag: "" # default: the version of this chart
+  pullPolicy: "" # default: decided by Kubernetes
+# Only for an image that is not next to the operator's.
+converterImage: ""
+# Also used by conversions, for example [{ name: my-registry }].
+imagePullSecrets: []
+
+media:
+  # PersistentVolumeClaim of the media share, in the same namespace. It must be
+  # ReadWriteMany if more than one node converts.
+  claim: media
+
+conversion:
+  # Names of the nodes that convert. Empty: every node that accepts normal pods.
+  nodes: []
+  # CPU and memory are defaults; a profile can have its own in spec.resources.
+  # CPU reserved for one conversion. It always uses all idle cores beyond that,
+  # and gives way when other pods need them. A higher value keeps it fast on a
+  # busy node, but nodes with less unreserved CPU then never start one.
+  cpu: 100m
+  # Memory that must be free on the node, and the most a conversion may use.
+  memory: 3Gi
+  memoryLimit: 8Gi
+  # The account that reads and writes the share.
+  runAsUser: 1000
+  runAsGroup: 1000
+  # Retries after failures that may be temporary.
+  retries: 2
+  # Longest time for one file, including retries.
+  jobDeadline: 48h
+  # How long finished Transcodes stay visible.
+  keepSucceeded: 168h
+
+# Lets conversions give way to everything else.
+priorityClass:
+  create: true
+  name: "" # default: <release>-transcode; with create: false, an existing one or none
+  value: -100
+
+crds:
+  # Keeps the CRDs up to date with every upgrade.
+  install: true
+  # Leaves them in the cluster on uninstall. Removing them would delete all
+  # libraries and profiles.
+  keep: true
+
+# A ConfigMap with the Grafana dashboard. Grafana's own chart loads it by this label if
+# its dashboard sidecar is on.
+dashboard:
+  create: false
+  labels: { grafana_dashboard: "1" }
+  annotations: {} # for example { grafana_folder: Media }
+
+# Settings of the operator's own pod.
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
+podAnnotations: {} # for example to have the metrics on port 8080 collected
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,59 @@
+# A tag such as v0.1.0 publishes both images and the chart with that version.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # the release page
+      packages: write # ghcr.io
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Names and release text
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV" # must be lowercase
+          awk -v v="${TAG#v}" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "::error::CHANGELOG.md has no section '## ${TAG#v}'"; exit 1; }
+      - name: Log in
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # The operator starts the converter with its own version, so that one comes first.
+      - name: Images
+        run: |
+          for image in converter operator; do
+            docker build --target "$image" --tag "$REGISTRY/$image:$TAG" \
+              --label "org.opencontainers.image.source=$REPO_URL" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$TAG" .
+            docker push "$REGISTRY/$image:$TAG"
+          done
+      # The chart is an OCI image too. It comes last, because it names the others.
+      - name: Chart
+        run: |
+          make "$(make -s print-helm)"
+          HELM="$(make -s print-helm)"
+          "$HELM" package charts/ffkube --version "$VERSION" --app-version "$TAG"
+          echo "$GH_TOKEN" | "$HELM" registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          "$HELM" push "ffkube-$VERSION.tgz" "oci://$REGISTRY/charts"
+      - name: Release page
+        run: |
+          pre=(); case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" "ffkube-$VERSION.tgz" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$TAG" --notes-file notes.md "${pre[@]}"

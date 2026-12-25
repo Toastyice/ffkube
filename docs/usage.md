@@ -1,0 +1,123 @@
+# Usage
+
+- [Everyday commands](#everyday-commands)
+- [See what would happen first](#see-what-would-happen-first)
+- [Folders](#folders)
+- [Trash](#trash)
+- [Statistics and metrics](#statistics-and-metrics)
+- [Try the converter alone](#try-the-converter-alone)
+
+## Everyday commands
+
+```sh
+kubectl get transcodes                                   # the queue
+kubectl get transcodes -o wide                           # with stage, speed, codecs and messages
+kubectl get medialibraries                               # are folders readable?
+kubectl logs job/NAME                                    # ffmpeg output, up to an hour after a success
+kubectl annotate transcode NAME ffkube.io/retry=1 # try a failed file again
+kubectl patch transcode NAME --type=merge -p '{"spec":{"suspend":true}}'      # stop one file
+kubectl patch medialibrary NAME --type=merge -p '{"spec":{"suspend":true}}'   # start nothing new
+```
+
+The queue shows folder and file name, shortened if long (the full path is `spec.source`), progress, frames per second and the estimated time until the
+encoding ends. `kubectl describe transcode NAME` also shows warnings, with the
+messages of ffmpeg.
+
+A failed file stays listed until you retry it or delete the `Transcode`.
+Deleting a library stops its running conversions. Deleting a `Transcode` stops
+it too, but the next scan queues the file again; suspend it to cancel for good.
+
+## See what would happen first
+
+Set `mode: Report` in a `MediaLibrary`. Each file is then only inspected, by a
+pod that can read the share but not write to it:
+
+```sh
+kubectl get transcodes -o wide         # codec now, codec after, and a message
+kubectl describe transcode NAME        # also the tracks that would be removed
+```
+
+The phase is `Reported`, and the message says whether the file would be converted,
+moved unchanged or refused, and why. After changing the profile, ask again with
+`kubectl annotate transcodes -l ffkube.io/library=NAME ffkube.io/retry=1`.
+
+With `mode: Convert`, the default, the next scans queue all reported files.
+Conversions that already run when you switch to `Report` are finished.
+
+A report reads only the start of a file. It does not find damage further inside,
+and does not know how much space a conversion would save.
+
+## Folders
+
+A library has one input folder. To convert from two, create two libraries: they
+may have the same `outputPath`, but each needs its own input, staging and trash.
+
+Folders below the input folder are kept in the output and the trash. Once the
+last file of such a folder is converted, the empty folder is removed from the
+input. A folder that still holds anything, such as a subtitle file, stays.
+
+## Trash
+
+The original moves to `trash.path` once the result has passed all checks. Files older than
+`trash.retention` are removed after the next successful conversion, so **originals are
+deleted for good after 7 days** unless you choose another time, such as `retention: 720h`. There is
+no unit for days. The space of a conversion is only free after that.
+
+To get an original back, move it from the trash to any folder outside of the library. In
+the input folder it would be converted again.
+
+## Statistics and metrics
+
+The column `Saved` of `kubectl get medialibraries` shows how much smaller all converted
+files of a library became, and `status.statistics` has the numbers behind it. They are
+updated with every scan, and last until the library is deleted. Files that became larger
+are included; files that were only moved are counted separately. The space is free once
+the originals have left the trash.
+
+Metrics on port 8080: the same totals as `ffkube_library_files`,
+`ffkube_library_source_bytes` and `ffkube_library_output_bytes`; and since the operator
+started `ffkube_transcodes`, `ffkube_transcodes_finished_total`,
+`ffkube_saved_bytes_total` (without files that became larger), `ffkube_transcode_frames_total` and
+`ffkube_transcode_seconds_total`. Speed of each worker in frames per second:
+`sum by (worker) (increase(ffkube_transcode_frames_total[7d])) / sum by (worker) (increase(ffkube_transcode_seconds_total[7d]))`.
+
+### Grafana dashboard
+
+It shows the queue, failed files, the space saved per library, and the speed of each
+worker. Prometheus, or something compatible such as VictoriaMetrics, must collect the
+metrics of the operator. Then choose one way:
+
+- By hand: import [ffkube.json](../config/dashboard/ffkube.json) in Grafana.
+- With Helm: `--set dashboard.create=true` adds it as a ConfigMap with the label
+  `grafana_dashboard: "1"`, which the sidecar of Grafana's Helm chart looks for.
+- With Kustomize or Flux: apply `config/dashboard`, which adds the same ConfigMap.
+
+Choose the data source at the top of the dashboard. It must have the type Prometheus.
+
+## Try the converter alone
+
+Show the plan and the ffmpeg command without changing anything:
+
+```sh
+bin/ffkube-converter --profile profiles/anime-h265.yaml --dry-run "in/Show/S01E01.mkv"
+```
+
+Convert, but leave the original where it is:
+
+```sh
+bin/ffkube-converter --profile profiles/anime-h265.yaml --keep-original \
+  --input in --output out --staging .staging --trash .trash \
+  --scratch /some/local/disk "in/Show/S01E01.mkv"
+```
+
+Without `--keep-original`, the original moves to `.trash/<date>/`. Add
+`--trash-retention 168h` to empty old trash after each success.
+
+- The four folders must be on the same filesystem and must not overlap.
+- Programs such as Sonarr must not scan the staging or trash folder.
+- `--scratch` needs room for one encoded file.
+- After an interruption, run the same command again. A finished encode is
+  published without encoding again.
+
+The result is printed as JSON. Exit codes: 0 done, 1 may be retried, 2 wrong
+usage, 10 this file cannot be converted.

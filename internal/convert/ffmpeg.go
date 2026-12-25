@@ -1,0 +1,194 @@
+package convert
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Toastyice/ffkube/internal/media"
+)
+
+const (
+	maxLoggedMessages = 50
+	errorTail         = 8
+	// Warnings end up in the status of the Transcode, so they must stay short.
+	maxWarnings      = 5
+	maxWarningLength = 200
+)
+
+var harmless = []string{
+	// x265 prints this for every thread in a container. It only means that
+	// threads are not pinned to a CPU socket.
+	"unable to set thread affinity for NUMA node mask",
+	// Old statistics such as DURATION, which would be wrong after encoding.
+	"Discarding stream metadata",
+	// Recorders write a title or date to MP4 files in an unusual form. It has
+	// nothing to do with video or audio.
+	"UDTA parsing failed retrying raw",
+	// Printed for most audio that is copied into MP4, which plays normally.
+	"codec frame size is not set",
+	// PCM tracks often do not name their speakers. With one or two channels there
+	// is no doubt; with more, the guess can be wrong and stays a warning.
+	"Guessed Channel Layout: mono", "Guessed Channel Layout: stereo",
+	// FLAC from TrueHD, which ffmpeg decodes to 32 bits although it has at most 24.
+	"encoding as 24 bits-per-sample, more is considered experimental",
+	// Printed for videos with the full colour range. ffmpeg reads the range from
+	// the file and keeps it.
+	"deprecated pixel format used, make sure you did set range correctly",
+}
+
+func isHarmless(line string) bool {
+	return slices.ContainsFunc(harmless, func(h string) bool { return strings.Contains(line, h) })
+}
+
+// ffmpeg prints this instead of the same line again.
+var repeated = regexp.MustCompile(`^Last message repeated \d+ times$`)
+
+// address is different in every run and says nothing: "[in#0 @ 0x7f3a]".
+var address = regexp.MustCompile(` @ 0x[0-9a-f]+`)
+
+// addWarning keeps the first few different messages.
+func addWarning(warnings []string, line string) []string {
+	line = "ffmpeg: " + address.ReplaceAllString(line, "")
+	if len(line) > maxWarningLength {
+		line = strings.ToValidUTF8(line[:maxWarningLength], "") + "..."
+	}
+	const more = "ffmpeg printed more messages, see the log"
+	switch {
+	case slices.Contains(warnings, line) || len(warnings) > maxWarnings:
+		return warnings
+	case len(warnings) == maxWarnings:
+		return append(warnings, more)
+	}
+	return append(warnings, line)
+}
+
+// runFFmpeg returns the messages ffmpeg printed, for the status. It trusts only
+// the exit code here; "progress=end" is also printed by failed runs.
+func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, video media.Track) ([]string, error) {
+	c.Log.Info("running ffmpeg", "command", ShellQuote(append([]string{c.FFmpeg}, args...)))
+	cmd := exec.CommandContext(ctx, c.FFmpeg, args...)
+	// SVT-AV1 writes its settings to the messages unless told to print only errors.
+	cmd.Env = append(os.Environ(), "SVT_LOG=1")
+	// Give ffmpeg a chance to stop cleanly, then kill it.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 10 * time.Second
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	var tail, warnings []string
+	var wg sync.WaitGroup
+	wg.Go(func() { c.readProgress(stdout, stage, video) })
+	wg.Go(func() {
+		sc := bufio.NewScanner(stderr)
+		messages, ignored := 0, false
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			repeat := repeated.MatchString(line)
+			if !repeat { // a repetition is as harmless as the line before it
+				ignored = isHarmless(line)
+			}
+			if line == "" || ignored {
+				continue
+			}
+			if messages++; messages <= maxLoggedMessages {
+				c.Log.Warn("ffmpeg", "message", line)
+			}
+			if !repeat {
+				warnings = addWarning(warnings, line)
+			}
+			if tail = append(tail, line); len(tail) > errorTail {
+				tail = tail[1:]
+			}
+		}
+		_, _ = io.Copy(io.Discard, stderr) // never block ffmpeg on an over-long line
+	})
+	wg.Wait()
+	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("ffmpeg failed: %w: %s", err, strings.Join(tail, " | "))
+	}
+	return warnings, nil
+}
+
+// readProgress counts video frames. The time and speed that ffmpeg reports are
+// no use: they follow the track that is furthest behind, and so stop at the
+// last subtitle.
+func (c *Converter) readProgress(r io.Reader, stage string, video media.Track) {
+	var done int64
+	var fps float64
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		key, value, _ := strings.Cut(sc.Text(), "=")
+		value = strings.TrimSpace(value)
+		switch key {
+		case "frame":
+			done, _ = strconv.ParseInt(value, 10, 64)
+		case "fps":
+			fps, _ = strconv.ParseFloat(value, 64)
+		case "progress": // the last line of each report
+			p := encodingProgress(done, fps, video)
+			if stage != StageEncoding {
+				// The encoding is over, so its percentage stays at 100.
+				p = Progress{Stage: stage, Percent: 100, RemainingSeconds: p.RemainingSeconds}
+			}
+			c.show(p)
+		}
+	}
+	_, _ = io.Copy(io.Discard, r)
+}
+
+func encodingProgress(done int64, fps float64, video media.Track) Progress {
+	p := Progress{Stage: StageEncoding, FPS: fps}
+	total := video.Packets
+	if total <= 0 {
+		return p
+	}
+	done = min(max(done, 0), total)
+	p.Percent = int32(100 * done / total)
+	if fps > 0 {
+		p.Speed = fps * video.Span().Seconds() / float64(total)
+		p.RemainingSeconds = int64(float64(total-done) / fps)
+	}
+	return p
+}
+
+func (c *Converter) show(p Progress) {
+	if c.Progress != nil {
+		c.Progress(p)
+	}
+}
+
+// ShellQuote formats a command so that it can be pasted into a shell.
+func ShellQuote(args []string) string {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		if a != "" && strings.Trim(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_=+:,./@%") == "" {
+			quoted[i] = a
+			continue
+		}
+		quoted[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return strings.Join(quoted, " ")
+}

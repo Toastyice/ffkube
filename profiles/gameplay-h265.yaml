@@ -1,0 +1,17 @@
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: gameplay-h265
+spec:
+  container: mkv
+  video:
+    pixelFormat: yuv420p        # 8-bit
+    maxWidth: 1920              # only ever scales down
+    x265:
+      preset: slow
+      crf: [{ minWidth: 0, value: 24 }]
+  audio:
+    convertLossless: { codec: aac, bitrate: 192k }
+  verify:
+    maxDurationDrift: 2s
+    minSavingPercent: 5

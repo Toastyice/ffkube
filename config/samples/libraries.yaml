@@ -1,0 +1,27 @@
+apiVersion: ffkube.io/v1alpha1
+kind: MediaLibrary
+metadata:
+  name: anime
+  namespace: ffkube
+spec:
+  # mode: Report             # only show what would happen, change no file
+  profileRef: { name: anime-h265 }
+  inputPath: anime/in
+  outputPath: anime/out
+  stagingPath: anime/.staging
+  trash: { path: anime/.trash, retention: 168h }
+  extensions: [mkv, mp4]
+  priority: 10                  # before gameplay
+---
+apiVersion: ffkube.io/v1alpha1
+kind: MediaLibrary
+metadata:
+  name: gameplay
+  namespace: ffkube
+spec:
+  profileRef: { name: gameplay-h265 }
+  inputPath: gameplay/in
+  outputPath: gameplay/out
+  stagingPath: gameplay/.staging
+  trash: { path: gameplay/.trash, retention: 168h }
+  extensions: [mkv, mp4, mov]

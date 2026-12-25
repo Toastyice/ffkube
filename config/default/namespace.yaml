@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ffkube
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ffkube-transcode
+value: -100
+preemptionPolicy: Never
+description: Conversions give way to everything else.

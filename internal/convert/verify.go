@@ -1,0 +1,132 @@
+package convert
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Toastyice/ffkube/internal/media"
+	"github.com/Toastyice/ffkube/internal/plan"
+)
+
+// checkComplete compares what the header promises with what is in the file.
+func checkComplete(info *media.Info, tracks media.Tracks, drift time.Duration) error {
+	video, err := plan.MainVideo(info)
+	if err != nil {
+		return err
+	}
+	if tracks[video.Index].Packets == 0 {
+		return fmt.Errorf("%w: the video stream is empty", ErrBadInput)
+	}
+	if end := tracks.End(); info.Duration > 0 && end < info.Duration-drift {
+		return fmt.Errorf("%w: the header says %s, but the content ends at %s",
+			ErrBadInput, round(info.Duration), round(end))
+	}
+	return nil
+}
+
+// checkOutput compares every output stream with its source stream.
+func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tracks, drift time.Duration) error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("%w: %s", ErrVerify, fmt.Sprintf(format, args...))
+	}
+	// MP4 stores chapter names and the time code as tracks of their own.
+	extra := out.Streams[min(len(pl.Outputs), len(out.Streams)):]
+	if len(out.Streams) < len(pl.Outputs) || slices.ContainsFunc(extra, func(s media.Stream) bool { return s.Type != "data" }) {
+		return fail("expected %d streams, found %d", len(pl.Outputs), len(out.Streams))
+	}
+	for i, want := range pl.Outputs {
+		have := out.Streams[i]
+		name := plan.Describe(want.Source)
+		if have.Type != want.Source.Type || have.Codec != want.Codec {
+			return fail("%s became %s %s, expected %s", name, have.Type, have.Codec, want.Codec)
+		}
+		if have.Type == "attachment" {
+			continue
+		}
+		if want.Channels > 0 && have.Channels != want.Channels {
+			return fail("%s has %d channels, expected %d", name, have.Channels, want.Channels)
+		}
+		if have.Language() != want.Language {
+			return fail("%s lost its language, now %s", name, have.Language())
+		}
+		before, after := src[want.Source.Index], got[have.Index]
+		if have.Type == "subtitle" {
+			if want.Copied() && after.Packets != before.Packets {
+				return fail("%s has %d entries, expected %d", name, after.Packets, before.Packets)
+			}
+			continue
+		}
+		if d := after.Span() - before.Span(); d > drift || d < -drift {
+			return fail("%s lasts %s, expected %s", name, round(after.Span()), round(before.Span()))
+		}
+		if before.Packets > 0 && after.Packets == 0 {
+			return fail("%s is empty", name)
+		}
+		if have.Type != "video" {
+			continue
+		}
+		if err := checkVideo(pl, have); err != nil {
+			return fail("%s", err)
+		}
+		if err := checkHDR(want.Source, have); err != nil {
+			return fail("%s", err)
+		}
+		// Frames missing in the middle do not change the duration.
+		expected := pl.Frames(before.Packets)
+		if missing := expected - after.Packets; missing > 0 {
+			lost := time.Duration(float64(before.Span()) * float64(missing) / float64(expected))
+			if lost > drift {
+				return fail("%d of %d video frames are missing", missing, expected)
+			}
+		}
+	}
+	return nil
+}
+
+func checkVideo(pl *plan.Plan, have media.Stream) error {
+	if have.Width != pl.Width {
+		return fmt.Errorf("video is %d wide, expected %d", have.Width, pl.Width)
+	}
+	if pl.Progressive && have.LabelledInterlaced() {
+		return fmt.Errorf("video is marked as interlaced (%s)", have.FieldOrder)
+	}
+	// yuvj420p is yuv420p with the full colour range of the source.
+	if pl.PixelFormat != "" && strings.Replace(have.PixelFormat, "yuvj", "yuv", 1) != pl.PixelFormat {
+		return fmt.Errorf("pixel format is %s, expected %s", have.PixelFormat, pl.PixelFormat)
+	}
+	return nil
+}
+
+// checkHDR compares what a screen needs to show an HDR10 video correctly.
+func checkHDR(source, have media.Stream) error {
+	if source.HDR() != media.HDR10 {
+		return nil
+	}
+	if hdr := have.HDR(); hdr != media.HDR10 {
+		return fmt.Errorf("the video is no longer HDR10, but %q", hdr)
+	}
+	for _, c := range []struct{ name, before, after string }{
+		{"primaries", source.Primaries, have.Primaries},
+		{"matrix", source.Matrix, have.Matrix},
+		{"range", source.Range, have.Range},
+	} {
+		if c.before != c.after {
+			return fmt.Errorf("colour %s changed from %q to %q", c.name, c.before, c.after)
+		}
+	}
+	// Codecs store these numbers in different steps, so they are only nearly equal.
+	near := func(a, b float64) bool { return math.Abs(a-b) <= 0.0001+0.001*math.Abs(a) }
+	if a, b := source.MasteringDisplay(), have.MasteringDisplay(); a != nil && !slices.EqualFunc(a, b, near) {
+		return fmt.Errorf("the mastering display changed from %v to %v", a, b)
+	}
+	content, average := source.LightLevel()
+	if c, a := have.LightLevel(); c != content || a != average {
+		return fmt.Errorf("the light level changed from %d/%d to %d/%d", content, average, c, a)
+	}
+	return nil
+}
+
+func round(d time.Duration) time.Duration { return d.Round(10 * time.Millisecond) }

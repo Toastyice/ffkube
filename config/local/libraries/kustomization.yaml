@@ -1,0 +1,15 @@
+# Applied second, because the cluster must know these types first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ffkube
+resources:
+  - ../../samples
+patches:
+  - target: { kind: MediaLibrary }
+    patch: |-
+      - op: add
+        path: /spec/scanInterval
+        value: 15s
+      - op: add
+        path: /spec/settleTime
+        value: 30s

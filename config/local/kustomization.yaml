@@ -1,0 +1,26 @@
+# A trial on one local node, such as Docker Desktop. See README.md here.
+# The operator and its rights are the same as in config/default.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ffkube
+resources:
+  - ../default
+  - files.yaml
+patches:
+  # The files pod prepares the volume as root, which "restricted" forbids.
+  - target: { kind: Namespace, name: ffkube }
+    patch: |-
+      - op: replace
+        path: /metadata/labels/pod-security.kubernetes.io~1enforce
+        value: baseline
+  - target: { kind: Deployment, name: ffkube }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --memory=1Gi
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --memory-limit=4Gi
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --poll-interval=5s

@@ -1,0 +1,86 @@
+# Local disk instead of the NFS share, from the cluster's default storage class.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+spec:
+  accessModes: [ReadWriteOnce] # enough for one node
+  resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: samples
+data:
+  make-samples.sh: |
+    # Two short test videos, only once.
+    set -eu
+    cd /media
+    if [ -e .samples ]; then exit 0; fi
+    noise="noise=alls=4:allf=t"
+    printf '1\n00:00:01,000 --> 00:00:05,000\nHello\n' > /tmp/en.srt
+    printf '1\n00:00:01,000 --> 00:00:05,000\nHallo\n' > /tmp/de.srt
+    # Japanese and English sound, English and German subtitles.
+    ffmpeg -v error -y -f lavfi -i "testsrc2=s=1920x1080:r=24:d=20,$noise" \
+      -f lavfi -i sine=440:d=20 -f lavfi -i sine=880:d=20 -i /tmp/en.srt -i /tmp/de.srt \
+      -map 0 -map 1 -map 2 -map 3 -map 4 \
+      -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p -c:a flac -c:s srt \
+      -metadata:s:a:0 language=jpn -metadata:s:a:1 language=eng \
+      -metadata:s:s:0 language=eng -metadata:s:s:1 language=ger \
+      -f matroska anime/in/.sample
+    # Larger than 1080p, so it is scaled down.
+    ffmpeg -v error -y -f lavfi -i "testsrc2=s=2560x1440:r=60:d=8,$noise" \
+      -f lavfi -i sine=440:d=8 \
+      -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p -c:a aac \
+      -f matroska gameplay/in/.sample
+    mkdir -p "anime/in/Sample Show"
+    mv anime/in/.sample "anime/in/Sample Show/Sample Show - S01E01.mkv"
+    mv gameplay/in/.sample "gameplay/in/Sample Game.mkv"
+    touch .samples
+---
+# Holds the volume, so that files can be copied in and out with kubectl.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: files
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: files }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: files }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      initContainers:
+        - name: folders
+          image: ffkube/converter:dev
+          command: [sh, -ec]
+          args:
+            - |
+              cd /media
+              for d in anime gameplay; do mkdir -p $d/in $d/out $d/.staging $d/.trash; done
+              chown 1000:1000 . anime gameplay anime/* gameplay/* anime/.staging anime/.trash gameplay/.staging gameplay/.trash
+          securityContext: { runAsUser: 0, runAsGroup: 0 }
+          volumeMounts:
+            - { name: media, mountPath: /media }
+        - name: samples
+          image: ffkube/converter:dev
+          command: [sh, /samples/make-samples.sh]
+          volumeMounts:
+            - { name: media, mountPath: /media }
+            - { name: samples, mountPath: /samples }
+      containers:
+        - name: files
+          image: ffkube/converter:dev
+          command: [sleep, infinity]
+          workingDir: /media
+          volumeMounts:
+            - { name: media, mountPath: /media }
+      volumes:
+        - name: media
+          persistentVolumeClaim: { claimName: media }
+        - name: samples
+          configMap: { name: samples }

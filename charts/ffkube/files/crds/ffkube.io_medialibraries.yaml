@@ -1,0 +1,265 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: medialibraries.ffkube.io
+spec:
+  group: ffkube.io
+  names:
+    categories:
+    - media
+    kind: MediaLibrary
+    listKind: MediaLibraryList
+    plural: medialibraries
+    singular: medialibrary
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.profileRef.name
+      name: Profile
+      type: string
+    - jsonPath: .spec.priority
+      name: Priority
+      type: integer
+    - jsonPath: .spec.mode
+      name: Mode
+      type: string
+    - jsonPath: .spec.suspend
+      name: Suspended
+      type: boolean
+    - jsonPath: .status.statistics.saved
+      name: Saved
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].message
+      name: Message
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          MediaLibrary watches one folder on the media share. Deleting it also
+          removes its queue and stops its running conversions.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              MediaLibrarySpec paths are relative to the media share. The four folders
+              must not overlap.
+            properties:
+              extensions:
+                description: Extensions to pick up, without a dot and in any case.
+                items:
+                  type: string
+                minItems: 1
+                type: array
+              inputPath:
+                minLength: 1
+                type: string
+              mode:
+                default: Convert
+                description: |-
+                  Mode Report only shows, in the status of each Transcode, what Convert
+                  would do with the file. It changes no file. Conversions that already
+                  run are finished.
+                enum:
+                - Report
+                - Convert
+                type: string
+              outputPath:
+                description: |-
+                  OutputPath may be the same for several libraries. An existing file is
+                  never overwritten: the second one with the same name fails.
+                minLength: 1
+                type: string
+              priority:
+                description: |-
+                  Priority decides which library goes first. Higher wins, and equal
+                  priorities take the oldest file.
+                format: int32
+                type: integer
+              profileRef:
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              scanInterval:
+                default: 1m
+                pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+                type: string
+              settleTime:
+                default: 2m
+                description: SettleTime is how long a file must stay unchanged first.
+                pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+                type: string
+              stagingPath:
+                description: |-
+                  StagingPath holds finished files until they are published. Nothing
+                  else may scan it.
+                minLength: 1
+                type: string
+              suspend:
+                description: Suspend stops scanning and starting. Running conversions
+                  finish.
+                type: boolean
+              trash:
+                properties:
+                  path:
+                    minLength: 1
+                    type: string
+                  retention:
+                    default: 168h
+                    description: |-
+                      Retention is how long originals are kept. Old ones are removed after
+                      the next successful conversion. There is no unit for days: 7 days are 168h.
+                    pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+                    type: string
+                required:
+                - path
+                type: object
+            required:
+            - extensions
+            - inputPath
+            - outputPath
+            - profileRef
+            - stagingPath
+            - trash
+            type: object
+          status:
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              files:
+                description: Files found by the last scan, including ones already
+                  queued.
+                format: int32
+                type: integer
+              statistics:
+                description: Statistics are totals since the library was created.
+                properties:
+                  convertedFiles:
+                    format: int64
+                    type: integer
+                  counting:
+                    description: |-
+                      Counting has the UIDs of Transcodes that are already part of the totals,
+                      but may not be marked as such yet.
+                    items:
+                      description: |-
+                        UID is a type that holds unique ID values, including UUIDs.  Because we
+                        don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                        intent and helps make sure that UIDs and names do not get conflated.
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  movedFiles:
+                    description: MovedFiles were good enough already and moved without
+                      a change.
+                    format: int64
+                    type: integer
+                  outputBytes:
+                    description: OutputBytes is the size of the same files afterwards.
+                    format: int64
+                    type: integer
+                  saved:
+                    description: |-
+                      Saved is the difference as text, like "1.2 TB (43%)". The space is free
+                      once the originals have left the trash.
+                    type: string
+                  sourceBytes:
+                    description: SourceBytes is the size of the converted files before
+                      the conversion.
+                    format: int64
+                    type: integer
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the name may have at most 40 characters
+          rule: size(self.metadata.name) <= 40
+    served: true
+    storage: true
+    subresources:
+      status: {}

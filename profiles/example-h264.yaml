@@ -1,0 +1,51 @@
+# Every option of the H.264 encoder x264, to copy from. The values work together,
+# but they are examples and no recommendation. Only preset and crf are required.
+# It is not installed with the other profiles. For everything outside of the
+# x264 block, see example-all-options.yaml.
+#
+# H.264 is for devices that cannot play H.265 or AV1. Its files are larger at the
+# same quality.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-h264
+spec:
+  container: mp4                  # plays on more old devices than mkv, but stores less
+  skip:
+    codecs: [h264]
+    maxSize: 500Mi
+
+  video:
+    pixelFormat: yuv420p          # 8-bit; almost no device plays H.264 with 10 bits
+    maxWidth: 1920                # a wider video would be too large for the level below
+
+    x264:                         # instead of x265; a profile has exactly one encoder block
+      preset: slow                # ultrafast, superfast, veryfast, faster, fast, medium,
+                                  # slow, slower, veryslow, placebo: slower makes smaller files
+      tune: film                  # film, animation, grain, stillimage, psnr, ssim, fastdecode
+      crf:                        # 1 (best) to 51; not comparable with the numbers of x265
+        - { minWidth: 1801, value: 21 }   # first match on source width wins
+        - { minWidth: 0,    value: 19 }   # the last rule must have minWidth 0
+
+      # For old devices. Without these, the encoder uses what each video needs.
+      profile: main               # baseline (the oldest devices) or main; default: up to
+                                  # high; only with 8-bit
+      level: "4.1"                # the highest the device plays: "3.0", "3.1", "3.2", "4.0",
+                                  # "4.1" or "4.2", in quotes; larger videos are refused
+
+      # The rest is for fine tuning. Without these, preset and tune decide.
+      # Fractions need quotes.
+      aqMode: AutoVarianceDark    # who gets more bits: Disabled, Variance, AutoVariance,
+                                  # AutoVarianceDark (dark scenes)
+      aqStrength: "0.8"           # how strongly, 0 to 3
+      psyRd:                      # looks detailed rather than mathematically close; both
+        rd: "1.0"                 # are needed, 0 to 10; preset fast or slower, and not
+        trellis: "0.15"           # with tune psnr or ssim
+      deblock: { alpha: -1, beta: -1 }   # -6 (sharper) to 6 (smoother)
+      bframes: 3                  # 0 to 16; more save space and take longer; 0 with baseline
+      refs: 4                     # 1 to 16; many are too much for old devices; with a
+                                  # level, never more than it allows
+      keyframeSeconds: 5          # how far apart the points are that a player can jump to
+
+  audio: {}                       # keeps all tracks
+  subtitles: {}

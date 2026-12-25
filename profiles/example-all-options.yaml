@@ -1,0 +1,94 @@
+# Every option a profile can have, to copy from. The values work together, but
+# they are examples and no recommendation. Most profiles need only a few of them,
+# see anime-h265.yaml. The other encoders are in example-av1.yaml, example-h264.yaml
+# and example-vp9.yaml. The examples are not installed with the other profiles.
+#
+# Required: container, video.pixelFormat, and x265 with preset and crf. Anything
+# else can be left out. For the same texts in the cluster:
+#   kubectl explain transcodeprofile.spec --recursive
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-all-options
+spec:
+  container: mkv                  # mkv, or mp4: plays on more devices, but stores less
+
+  # Move a file unchanged if it has one of these codecs and is smaller than this.
+  skip:
+    codecs: [hevc, av1]
+    maxSize: 500Mi
+
+  video:
+    pixelFormat: yuv420p10le      # 10-bit; yuv420p is 8-bit
+    maxWidth: 3840                # scales wider videos down, never enlarges
+    hdr: Keep                     # HDR10: Keep needs 10-bit; default Refuse
+    interlaced: Deinterlace       # TV recordings and many DVDs: Ignore (default), Refuse or
+                                  # Deinterlace; the last two check the pictures of each file
+    deinterlace:
+      filter: bwdif               # bwdif (default), yadif, w3fdif, estdif (much slower)
+      output: SameRate            # SameRate (default), DoubleRate (smooth, for sport),
+                                  # RestoreFilm (films on NTSC DVDs)
+
+    x265:
+      preset: slow                # ultrafast, superfast, veryfast, faster, fast, medium,
+                                  # slow, slower, veryslow, placebo: slower makes smaller files
+      tune: animation             # animation, grain, psnr, ssim, fastdecode, zerolatency
+      crf:                        # 0 (best) to 51; first match on source width wins
+        - { minWidth: 2561, value: 20 }   # 4K
+        - { minWidth: 1801, value: 21 }   # 1080p and 1440p
+        - { minWidth: 0,    value: 19 }   # the last rule must have minWidth 0
+
+      # The rest is for fine tuning. Without these, preset and tune decide.
+      # Fractions need quotes.
+      aqMode: AutoVarianceDark    # who gets more bits: Disabled, Variance, AutoVariance,
+                                  # AutoVarianceDark (dark scenes), AutoVarianceEdge
+      aqStrength: "0.8"           # how strongly, 0 to 3
+      psyRd: "1.5"                # looks detailed rather than mathematically close, 0 to 5
+      psyRdoq: "2"                # keeps fine detail and grain, 0 to 50; preset slow or slower
+      deblock: { tc: -1, beta: -1 }   # -6 (sharper) to 6 (smoother)
+      sao: false                  # false keeps more fine detail, true removes ringing
+      strongIntraSmoothing: false # true prevents banding, but can blur flat areas
+      bframes: 8                  # 0 to 8; more save space and take longer
+
+  audio:
+    keepLanguages: [jpn, eng, und]    # und = tracks without a language; default: all
+    whenNoMatch: KeepAll          # if no track matches: KeepAll (default) or Fail
+    convertLossless:              # FLAC, TrueHD, PCM and so on; other tracks are copied
+      codec: opus                 # opus (best for its size), aac (plays almost everywhere),
+                                  # ac3, eac3 (receivers, at most 5.1), flac (lossless, no bitrate)
+      bitrate: 128k               # per track, not per channel
+      surroundBitrate: 320k       # for more than two channels; default: bitrate
+      maxChannels: 6              # 6 mixes 7.1 down to 5.1, 2 mixes to stereo; default: no change
+    convertLossy:                 # tracks that are compressed already; costs a little quality
+      from: [dts, mp2]            # aac, ac3, eac3, dts, mp2, mp3, opus, vorbis, wmav1, wmav2, wmapro
+      codec: aac                  # the rest is the same as above, but without flac
+      bitrate: 192k
+      surroundBitrate: 448k
+      maxChannels: 6
+    addStereo:                    # one more track for each language that has only surround
+      codec: aac                  # aac, opus, ac3, eac3
+      bitrate: 160k
+
+  subtitles:
+    keepLanguages: [eng, und]     # if no track matches, none is kept; default: all
+    whenUnsupported: Fail         # if the container cannot store one, such as Blu-ray
+                                  # subtitles in mp4: Remove (default) or Fail
+
+  attachments: Keep               # fonts for styled subtitles: Keep (default) or Remove
+
+  # For one conversion. What is left out comes from the operator (--cpu, --memory,
+  # --memory-limit). Local disk follows from the size of each file.
+  resources:
+    requests:                     # kept free; only workers with this much convert the file
+      cpu: 2                      # half a core: 500m or "0.5"
+      memory: 4Gi
+    limits:                       # the most it may use
+      cpu: 6                      # default: none, so all idle cores are used
+      memory: 10Gi                # above this it is stopped
+
+  # The original only moves to the trash after these checks.
+  verify:
+    maxDurationDrift: 2s          # how much shorter or longer the result may be
+    minSavingPercent: 5           # keeps the original video if H.265 to H.265 saves less
+    vmaf:                         # measures how close it looks; only shown, and takes time
+      everyNthFrame: 5            # 1 (every frame) to 100

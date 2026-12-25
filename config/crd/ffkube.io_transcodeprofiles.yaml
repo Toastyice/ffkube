@@ -1,0 +1,996 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: transcodeprofiles.ffkube.io
+spec:
+  group: ffkube.io
+  names:
+    categories:
+    - media
+    kind: TranscodeProfile
+    listKind: TranscodeProfileList
+    plural: transcodeprofiles
+    singular: transcodeprofile
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          TranscodeProfile describes how files are converted. A running conversion
+          keeps the settings it was started with.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              attachments:
+                enum:
+                - Keep
+                - Remove
+                type: string
+              audio:
+                properties:
+                  addStereo:
+                    description: |-
+                      AddStereo adds a stereo version of a surround track, for devices that cannot
+                      play it. Each language gets at most one, and none if it has a stereo track
+                      already. Commentary does not count. The surround track stays the default.
+                    properties:
+                      bitrate:
+                        description: Bitrate is for the whole track, such as 160k.
+                        pattern: ^[1-9][0-9]*k$
+                        type: string
+                      codec:
+                        description: 'Codec: aac plays almost everywhere, opus sounds
+                          better for its size.'
+                        enum:
+                        - aac
+                        - opus
+                        - ac3
+                        - eac3
+                        type: string
+                    required:
+                    - bitrate
+                    - codec
+                    type: object
+                  convertLossless:
+                    description: |-
+                      ConvertLossless re-encodes lossless tracks, such as TrueHD, DTS-HD MA, FLAC
+                      and PCM. Unset copies them.
+                    properties:
+                      bitrate:
+                        description: |-
+                          Bitrate is for the whole track, such as 128k. More than the codec allows is
+                          lowered to its limit.
+                        pattern: ^[1-9][0-9]*k$
+                        type: string
+                      codec:
+                        description: |-
+                          Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
+                          eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless.
+                        enum:
+                        - aac
+                        - opus
+                        - ac3
+                        - eac3
+                        - flac
+                        type: string
+                      maxChannels:
+                        description: |-
+                          MaxChannels mixes tracks with more channels down: 2 is stereo, 6 is 5.1.
+                          Unset keeps the channels.
+                        enum:
+                        - 2
+                        - 6
+                        format: int32
+                        type: integer
+                      surroundBitrate:
+                        description: SurroundBitrate is used instead for tracks with
+                          more than two channels.
+                        pattern: ^[1-9][0-9]*k$
+                        type: string
+                    required:
+                    - codec
+                    type: object
+                    x-kubernetes-validations:
+                    - message: bitrate is required, except for flac, which has none
+                      rule: (self.codec == 'flac') != has(self.bitrate)
+                    - message: surroundBitrate has no effect with flac or maxChannels
+                        2
+                      rule: '!has(self.surroundBitrate) || (self.codec != ''flac''
+                        && !(has(self.maxChannels) && self.maxChannels == 2))'
+                  convertLossy:
+                    description: |-
+                      ConvertLossy re-encodes tracks that are already compressed, which costs a
+                      little quality each time. Unset copies them.
+                    properties:
+                      bitrate:
+                        description: |-
+                          Bitrate is for the whole track, such as 128k. More than the codec allows is
+                          lowered to its limit.
+                        pattern: ^[1-9][0-9]*k$
+                        type: string
+                      codec:
+                        description: |-
+                          Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
+                          eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless.
+                        enum:
+                        - aac
+                        - opus
+                        - ac3
+                        - eac3
+                        - flac
+                        type: string
+                      from:
+                        description: From lists the codecs to convert. dts means DTS
+                          without lossless data.
+                        items:
+                          description: LossyAudioCodec is a codec by the name that
+                            ffprobe has for it.
+                          enum:
+                          - aac
+                          - ac3
+                          - eac3
+                          - dts
+                          - mp2
+                          - mp3
+                          - opus
+                          - vorbis
+                          - wmav1
+                          - wmav2
+                          - wmapro
+                          type: string
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                      maxChannels:
+                        description: |-
+                          MaxChannels mixes tracks with more channels down: 2 is stereo, 6 is 5.1.
+                          Unset keeps the channels.
+                        enum:
+                        - 2
+                        - 6
+                        format: int32
+                        type: integer
+                      surroundBitrate:
+                        description: SurroundBitrate is used instead for tracks with
+                          more than two channels.
+                        pattern: ^[1-9][0-9]*k$
+                        type: string
+                    required:
+                    - codec
+                    - from
+                    type: object
+                    x-kubernetes-validations:
+                    - message: convertLossy to flac makes files larger without sounding
+                        better
+                      rule: self.codec != 'flac'
+                    - message: bitrate is required, except for flac, which has none
+                      rule: (self.codec == 'flac') != has(self.bitrate)
+                    - message: surroundBitrate has no effect with flac or maxChannels
+                        2
+                      rule: '!has(self.surroundBitrate) || (self.codec != ''flac''
+                        && !(has(self.maxChannels) && self.maxChannels == 2))'
+                  keepLanguages:
+                    description: |-
+                      KeepLanguages lists the languages to keep. Empty keeps every track.
+                      "und" means tracks without a language tag.
+                    items:
+                      type: string
+                    type: array
+                  whenNoMatch:
+                    description: WhenNoMatch applies if no track has a listed language.
+                      Default KeepAll.
+                    enum:
+                    - KeepAll
+                    - Fail
+                    type: string
+                type: object
+              container:
+                description: |-
+                  Container is the file format of the output. mkv stores nearly everything.
+                  mp4 plays on more devices, but has no picture subtitles, fonts or styled
+                  subtitles, and not every kind of audio.
+                enum:
+                - mkv
+                - mp4
+                type: string
+              resources:
+                description: Resources of the conversion. What is not set comes from
+                  the operator.
+                properties:
+                  limits:
+                    description: |-
+                      Limits are the most it may use. Without a CPU limit it uses all idle cores.
+                      Above the memory limit it is stopped.
+                    properties:
+                      cpu:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      memory:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                    type: object
+                    x-kubernetes-validations:
+                    - message: cpu must be more than 0
+                      rule: '!has(self.cpu) || sign(quantity(string(self.cpu))) >
+                        0'
+                    - message: memory must be at least 256Mi; is the unit missing?
+                      rule: '!has(self.memory) || quantity(string(self.memory)).compareTo(quantity(''256Mi''))
+                        >= 0'
+                  requests:
+                    description: |-
+                      Requests are kept free for the conversion. A file waits until a node of
+                      this size has no other conversion.
+                    properties:
+                      cpu:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      memory:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                    type: object
+                    x-kubernetes-validations:
+                    - message: cpu must be more than 0
+                      rule: '!has(self.cpu) || sign(quantity(string(self.cpu))) >
+                        0'
+                    - message: memory must be at least 256Mi; is the unit missing?
+                      rule: '!has(self.memory) || quantity(string(self.memory)).compareTo(quantity(''256Mi''))
+                        >= 0'
+                type: object
+                x-kubernetes-validations:
+                - message: requests.cpu must not be higher than limits.cpu
+                  rule: '!has(self.requests) || !has(self.limits) || !has(self.requests.cpu)
+                    || !has(self.limits.cpu) || quantity(string(self.requests.cpu)).compareTo(quantity(string(self.limits.cpu)))
+                    <= 0'
+                - message: requests.memory must not be higher than limits.memory
+                  rule: '!has(self.requests) || !has(self.limits) || !has(self.requests.memory)
+                    || !has(self.limits.memory) || quantity(string(self.requests.memory)).compareTo(quantity(string(self.limits.memory)))
+                    <= 0'
+              skip:
+                description: Skip selects files that are moved to the output unchanged.
+                properties:
+                  codecs:
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                  maxSize:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                required:
+                - codecs
+                - maxSize
+                type: object
+              subtitles:
+                properties:
+                  keepLanguages:
+                    description: |-
+                      KeepLanguages works as for audio, but if nothing matches, no
+                      subtitles are kept.
+                    items:
+                      type: string
+                    type: array
+                  whenUnsupported:
+                    description: |-
+                      WhenUnsupported applies to subtitles in a wanted language that the container
+                      cannot store, such as picture subtitles in mp4. Remove, the default, leaves
+                      them out with a warning. Fail refuses the file, which stays where it is.
+                    enum:
+                    - Remove
+                    - Fail
+                    type: string
+                type: object
+              verify:
+                properties:
+                  maxDurationDrift:
+                    description: |-
+                      MaxDurationDrift is how far the output may differ from the source.
+                      Default 2s.
+                    pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+                    type: string
+                  minSavingPercent:
+                    description: |-
+                      MinSavingPercent keeps the original video if re-encoding a file that
+                      already has the target codec saves less than this. 0 disables it.
+                    format: int32
+                    maximum: 99
+                    minimum: 0
+                    type: integer
+                  vmaf:
+                    description: |-
+                      VMAF measures how close the new video looks to the original. It is off
+                      unless this block is set; "vmaf: {}" uses the defaults. The score is only
+                      shown, it never decides what happens to a file.
+                    properties:
+                      everyNthFrame:
+                        default: 5
+                        description: |-
+                          EveryNthFrame is how many frames share one measurement. 1 measures
+                          every frame and takes longest.
+                        format: int32
+                        maximum: 100
+                        minimum: 1
+                        type: integer
+                    type: object
+                type: object
+              video:
+                description: |-
+                  VideoSpec has settings for every encoder, and one block for the encoder
+                  itself. Options that only one encoder knows, and numbers that mean something
+                  else in each of them, belong in that block.
+                properties:
+                  deinterlace:
+                    description: |-
+                      Deinterlace has details that rarely need a change. It is only allowed with
+                      interlaced: Deinterlace.
+                    properties:
+                      filter:
+                        description: |-
+                          Filter fills in the missing lines. The names are those of ffmpeg. bwdif is
+                          the default and a good choice. yadif is older and very common. w3fdif was made
+                          by the BBC. estdif follows slanted edges and needs much more CPU time.
+                        enum:
+                        - bwdif
+                        - yadif
+                        - w3fdif
+                        - estdif
+                        type: string
+                      output:
+                        description: |-
+                          Output decides which pictures the result has. SameRate, the default, makes one
+                          of every two half-pictures. DoubleRate makes one of each, so motion stays as
+                          smooth as on TV, but encoding takes twice as long. RestoreFilm is for films on
+                          NTSC DVDs: it finds the original 24 pictures per second, and refuses
+                          interlaced videos that were not made from film.
+                        enum:
+                        - SameRate
+                        - DoubleRate
+                        - RestoreFilm
+                        type: string
+                    type: object
+                  hdr:
+                    description: |-
+                      HDR decides about HDR10 videos. Refuse, the default, leaves them where they
+                      are. Keep converts them, and checks that colours and brightness data are
+                      still there. Other kinds, such as HDR10+, HLG and Dolby Vision, are always
+                      refused.
+                    enum:
+                    - Refuse
+                    - Keep
+                    type: string
+                  interlaced:
+                    description: |-
+                      Interlaced decides about videos whose frames are made of two half-pictures,
+                      such as TV recordings and many DVDs. Ignore, the default, converts them like
+                      any other, which can ruin them if they are also scaled. Refuse leaves them
+                      where they are. Deinterlace makes one full picture of each frame. The last
+                      two look at some frames of every file, which takes a few seconds.
+                    enum:
+                    - Ignore
+                    - Refuse
+                    - Deinterlace
+                    type: string
+                  maxWidth:
+                    description: MaxWidth scales wider videos down. Smaller videos
+                      are never enlarged.
+                    format: int32
+                    minimum: 2
+                    multipleOf: 2
+                    type: integer
+                  pixelFormat:
+                    description: PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit).
+                    enum:
+                    - yuv420p
+                    - yuv420p10le
+                    type: string
+                  svtav1:
+                    description: |-
+                      SVTAV1 makes AV1 videos. They are often smaller than H.265 at the same
+                      quality, but older devices cannot play them.
+                    properties:
+                      acBias:
+                        description: |-
+                          ACBias prefers a picture that looks as detailed as the source over one that
+                          is mathematically closer, from "0" (off) to "8". It is like psyRd in x265.
+                          It is text, because Kubernetes advises against fractions in numbers.
+                        pattern: ^([0-7](\.[0-9]{1,2})?|8(\.0{1,2})?)$
+                        type: string
+                      crf:
+                        description: |-
+                          CRF rules are checked in order; the first match on source width wins.
+                          The last rule must have minWidth 0. Values go from 1 (best) to 63. They are
+                          not those of x265: the same number means a different quality.
+                        items:
+                          description: |-
+                            CRFRule sets the quality for videos of at least MinWidth. How far Value may
+                            go depends on the encoder.
+                          properties:
+                            minWidth:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                            value:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                          required:
+                          - minWidth
+                          - value
+                          type: object
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                      fastDecode:
+                        description: |-
+                          FastDecode makes the video easier to play on weak devices, from 0 (off) to 2.
+                          Very small videos, such as 640x360, stay the same.
+                        format: int32
+                        maximum: 2
+                        minimum: 0
+                        type: integer
+                      filmGrain:
+                        description: |-
+                          FilmGrain describes the grain of the source instead of storing it. The player
+                          then draws new grain that looks alike.
+                        properties:
+                          denoise:
+                            description: |-
+                              Denoise removes the grain before encoding. That saves most space, but fine
+                              detail can go with it.
+                            type: boolean
+                          level:
+                            description: Level goes from 1 to 50. More is for stronger
+                              grain.
+                            format: int32
+                            maximum: 50
+                            minimum: 1
+                            type: integer
+                        required:
+                        - level
+                        type: object
+                      keyframeSeconds:
+                        description: |-
+                          KeyframeSeconds is the longest time between two pictures that a player can
+                          jump to. Without it, the encoder uses 5 to 7 seconds.
+                        format: int32
+                        maximum: 60
+                        minimum: 1
+                        type: integer
+                      luminanceBias:
+                        description: LuminanceBias gives more bits to dark scenes,
+                          from 0 (off) to 100.
+                        format: int32
+                        maximum: 100
+                        minimum: 0
+                        type: integer
+                      preset:
+                        description: |-
+                          Preset is how much work the encoder does, from 1 to 9. Lower numbers make
+                          smaller files and take longer. 4 to 6 suit most libraries.
+                        format: int32
+                        maximum: 9
+                        minimum: 1
+                        type: integer
+                      sharpness:
+                        description: Sharpness goes from -7 (softer) to 7 (sharper).
+                        format: int32
+                        maximum: 7
+                        minimum: -7
+                        type: integer
+                      tune:
+                        description: |-
+                          Tune decides what the encoder aims for: VQ for how it looks to people, PSNR
+                          (the default) or SSIM for a good result in that measurement.
+                        enum:
+                        - VQ
+                        - PSNR
+                        - SSIM
+                        type: string
+                      varianceBoost:
+                        description: |-
+                          VarianceBoost gives more bits to areas with little contrast, from 1 (mild) to
+                          4 (strong). Without it, this is off.
+                        format: int32
+                        maximum: 4
+                        minimum: 1
+                        type: integer
+                    required:
+                    - crf
+                    - preset
+                    type: object
+                    x-kubernetes-validations:
+                    - message: the last crf rule must have minWidth 0, so that every
+                        file matches
+                      rule: self.crf[size(self.crf)-1].minWidth == 0
+                    - message: order crf rules from widest to narrowest, or some can
+                        never match
+                      rule: self.crf.map(r, -r.minWidth).isSorted() && self.crf.all(a,
+                        self.crf.exists_one(b, b.minWidth == a.minWidth))
+                    - message: crf values must be 1 to 63
+                      rule: self.crf.all(r, r.value >= 1 && r.value <= 63)
+                    - message: fastDecode has no effect with preset 9
+                      rule: '!has(self.fastDecode) || self.fastDecode == 0 || self.preset
+                        <= 8'
+                  vp9:
+                    description: |-
+                      VP9 makes VP9 videos, for devices that play VP9 but not AV1. For everything
+                      else AV1 is usually the better choice, and its encoder was faster in tests.
+                    properties:
+                      aqMode:
+                        description: |-
+                          AQMode moves bits between the areas of a picture: Variance by how busy an
+                          area is, Complexity by how hard it is to encode. Without it, this is off.
+                        enum:
+                        - Variance
+                        - Complexity
+                        type: string
+                      crf:
+                        description: |-
+                          CRF rules are checked in order; the first match on source width wins.
+                          The last rule must have minWidth 0. Values go from 0 (best) to 63. They are
+                          not those of x265 or SVT-AV1: the same number means a different quality.
+                        items:
+                          description: |-
+                            CRFRule sets the quality for videos of at least MinWidth. How far Value may
+                            go depends on the encoder.
+                          properties:
+                            minWidth:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                            value:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                          required:
+                          - minWidth
+                          - value
+                          type: object
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                      keyframeSeconds:
+                        description: |-
+                          KeyframeSeconds is the longest time between two pictures that a player can
+                          jump to. Without it, the encoder uses 128 frames, about 5 seconds.
+                        format: int32
+                        maximum: 60
+                        minimum: 1
+                        type: integer
+                      sharpness:
+                        description: |-
+                          Sharpness goes from 0 (the default) to 7. Higher values keep more fine detail
+                          and noise, and make much larger files.
+                        format: int32
+                        maximum: 7
+                        minimum: 0
+                        type: integer
+                      speed:
+                        description: |-
+                          Speed is how little work the encoder does, from 1 to 4. Lower numbers take
+                          longer and give a better picture. In tests they also made larger files at
+                          the same crf. The encoder calls it cpu-used. 0 and 5 are refused: 0 took
+                          twice as long as 1 for nearly the same file, and 5 was slower than 4.
+                        format: int32
+                        maximum: 4
+                        minimum: 1
+                        type: integer
+                      tuneContent:
+                        description: |-
+                          TuneContent tells the encoder what the video shows. Film keeps more of the
+                          grain, and makes larger files.
+                        enum:
+                        - Film
+                        type: string
+                    required:
+                    - crf
+                    - speed
+                    type: object
+                    x-kubernetes-validations:
+                    - message: the last crf rule must have minWidth 0, so that every
+                        file matches
+                      rule: self.crf[size(self.crf)-1].minWidth == 0
+                    - message: order crf rules from widest to narrowest, or some can
+                        never match
+                      rule: self.crf.map(r, -r.minWidth).isSorted() && self.crf.all(a,
+                        self.crf.exists_one(b, b.minWidth == a.minWidth))
+                    - message: crf values must be 0 to 63
+                      rule: self.crf.all(r, r.value <= 63)
+                  x264:
+                    description: |-
+                      X264 makes H.264 videos. They are larger than H.265 or AV1 at the same
+                      quality, but nearly every device can play them, also old ones. That is
+                      only true for the 8-bit pixelFormat: with 10 bits, few devices can.
+                    properties:
+                      aqMode:
+                        description: |-
+                          AQMode decides how bits are shared between flat and detailed areas.
+                          AutoVarianceDark gives more to dark scenes, against banding.
+                        enum:
+                        - Disabled
+                        - Variance
+                        - AutoVariance
+                        - AutoVarianceDark
+                        type: string
+                      aqStrength:
+                        description: |-
+                          AQStrength is how strongly AQMode acts, from "0" to "3". It is text,
+                          because Kubernetes advises against fractions in numbers.
+                        pattern: ^([0-2](\.[0-9]{1,2})?|3(\.0{1,2})?)$
+                        type: string
+                      bframes:
+                        description: BFrames is the most B-frames in a row. More save
+                          space and take longer.
+                        format: int32
+                        maximum: 16
+                        minimum: 0
+                        type: integer
+                      crf:
+                        description: |-
+                          CRF rules are checked in order; the first match on source width wins.
+                          The last rule must have minWidth 0. Values go from 1 (best) to 51. They are
+                          not those of x265: the same number means a different quality.
+                        items:
+                          description: |-
+                            CRFRule sets the quality for videos of at least MinWidth. How far Value may
+                            go depends on the encoder.
+                          properties:
+                            minWidth:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                            value:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                          required:
+                          - minWidth
+                          - value
+                          type: object
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                      deblock:
+                        description: Deblock changes how much block edges are smoothed.
+                        properties:
+                          alpha:
+                            description: Alpha is the strength of the filter.
+                            format: int32
+                            maximum: 6
+                            minimum: -6
+                            type: integer
+                          beta:
+                            description: Beta decides which edges are filtered.
+                            format: int32
+                            maximum: 6
+                            minimum: -6
+                            type: integer
+                        type: object
+                      keyframeSeconds:
+                        description: |-
+                          KeyframeSeconds is the longest time between two pictures that a player can
+                          jump to. Without it, the encoder uses 250 pictures, about 10 seconds.
+                        format: int32
+                        maximum: 60
+                        minimum: 1
+                        type: integer
+                      level:
+                        description: |-
+                          Level is the highest that a device can play, as its manual says. A video
+                          that is too large or has too many pictures per second for it is refused
+                          and stays where it is. Without it, the encoder writes the level that
+                          each video needs. It is text, so it needs quotes.
+                        enum:
+                        - "3.0"
+                        - "3.1"
+                        - "3.2"
+                        - "4.0"
+                        - "4.1"
+                        - "4.2"
+                        type: string
+                      preset:
+                        description: Preset is how much work the encoder does. Slower
+                          ones make smaller files.
+                        enum:
+                        - ultrafast
+                        - superfast
+                        - veryfast
+                        - faster
+                        - fast
+                        - medium
+                        - slow
+                        - slower
+                        - veryslow
+                        - placebo
+                        type: string
+                      profile:
+                        description: |-
+                          Profile limits the encoder to what old devices can play. baseline is for
+                          the oldest, main for those that cannot play the usual profile, high. It
+                          is only allowed with the 8-bit pixelFormat.
+                        enum:
+                        - baseline
+                        - main
+                        type: string
+                      psyRd:
+                        description: |-
+                          PsyRd prefers a picture that looks as detailed as the source over one that
+                          is mathematically closer. It needs preset fast or slower.
+                        properties:
+                          rd:
+                            description: |-
+                              RD is the strength while the encoder chooses how to store a block. The
+                              encoder's own value is "1".
+                            pattern: ^([0-9](\.[0-9]{1,2})?|10(\.0{1,2})?)$
+                            type: string
+                          trellis:
+                            description: |-
+                              Trellis is the strength while it rounds the numbers of a block. It keeps
+                              fine detail and grain. The encoder's own value is "0".
+                            pattern: ^([0-9](\.[0-9]{1,2})?|10(\.0{1,2})?)$
+                            type: string
+                        required:
+                        - rd
+                        - trellis
+                        type: object
+                      refs:
+                        description: |-
+                          Refs is how many earlier pictures the encoder may copy from, from 1 to
+                          16. More save a little space, take longer, and can be too many for old
+                          devices. With a level, a video gets at most as many as the level allows
+                          for its size.
+                        format: int32
+                        maximum: 16
+                        minimum: 1
+                        type: integer
+                      tune:
+                        description: Tune adapts the encoder to a kind of video, or
+                          to a measurement.
+                        enum:
+                        - film
+                        - animation
+                        - grain
+                        - stillimage
+                        - psnr
+                        - ssim
+                        - fastdecode
+                        type: string
+                    required:
+                    - crf
+                    - preset
+                    type: object
+                    x-kubernetes-validations:
+                    - message: the last crf rule must have minWidth 0, so that every
+                        file matches
+                      rule: self.crf[size(self.crf)-1].minWidth == 0
+                    - message: order crf rules from widest to narrowest, or some can
+                        never match
+                      rule: self.crf.map(r, -r.minWidth).isSorted() && self.crf.all(a,
+                        self.crf.exists_one(b, b.minWidth == a.minWidth))
+                    - message: crf values must be 1 to 51
+                      rule: self.crf.all(r, r.value >= 1 && r.value <= 51)
+                    - message: aqStrength has no effect with aqMode Disabled
+                      rule: '!has(self.aqStrength) || !has(self.aqMode) || self.aqMode
+                        != ''Disabled'''
+                    - message: aqStrength 0 turns aqMode off; use aqMode Disabled
+                        instead
+                      rule: '!has(self.aqStrength) || !has(self.aqMode) || self.aqMode
+                        == ''Disabled'' || double(self.aqStrength) > 0.0'
+                    - message: aqStrength also needs aqMode here, because this preset
+                        or tune turns it off
+                      rule: '!has(self.aqStrength) || has(self.aqMode) || !(self.preset
+                        == ''ultrafast'' || (has(self.tune) && self.tune == ''psnr''))'
+                    - message: psyRd has no effect with presets faster than fast
+                      rule: '!has(self.psyRd) || !(self.preset in [''ultrafast'',
+                        ''superfast'', ''veryfast'', ''faster''])'
+                    - message: psyRd has no effect with tune psnr or ssim
+                      rule: '!has(self.psyRd) || !has(self.tune) || !(self.tune in
+                        [''psnr'', ''ssim''])'
+                    - message: profile baseline does not allow bframes
+                      rule: '!has(self.bframes) || self.bframes == 0 || !has(self.profile)
+                        || self.profile != ''baseline'''
+                  x265:
+                    description: Exactly one encoder block must be set. X265 makes
+                      H.265 videos.
+                    properties:
+                      aqMode:
+                        description: |-
+                          AQMode decides how bits are shared between flat and detailed areas.
+                          AutoVarianceDark gives more to dark scenes, against banding.
+                        enum:
+                        - Disabled
+                        - Variance
+                        - AutoVariance
+                        - AutoVarianceDark
+                        - AutoVarianceEdge
+                        type: string
+                      aqStrength:
+                        description: |-
+                          AQStrength is how strongly AQMode acts, from "0" to "3". It is text,
+                          because Kubernetes advises against fractions in numbers.
+                        pattern: ^([0-2](\.[0-9]{1,2})?|3(\.0{1,2})?)$
+                        type: string
+                      bframes:
+                        description: BFrames is the most B-frames in a row. More save
+                          space and take longer.
+                        format: int32
+                        maximum: 8
+                        minimum: 0
+                        type: integer
+                      crf:
+                        description: |-
+                          CRF rules are checked in order; the first match on source width wins.
+                          The last rule must have minWidth 0. Values go from 0 (best) to 51.
+                        items:
+                          description: |-
+                            CRFRule sets the quality for videos of at least MinWidth. How far Value may
+                            go depends on the encoder.
+                          properties:
+                            minWidth:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                            value:
+                              format: int32
+                              minimum: 0
+                              type: integer
+                          required:
+                          - minWidth
+                          - value
+                          type: object
+                        maxItems: 16
+                        minItems: 1
+                        type: array
+                      deblock:
+                        description: Deblock changes how much block edges are smoothed.
+                        properties:
+                          beta:
+                            description: Beta decides which edges are filtered.
+                            format: int32
+                            maximum: 6
+                            minimum: -6
+                            type: integer
+                          tc:
+                            description: TC is the strength of the filter.
+                            format: int32
+                            maximum: 6
+                            minimum: -6
+                            type: integer
+                        required:
+                        - beta
+                        - tc
+                        type: object
+                      preset:
+                        enum:
+                        - ultrafast
+                        - superfast
+                        - veryfast
+                        - faster
+                        - fast
+                        - medium
+                        - slow
+                        - slower
+                        - veryslow
+                        - placebo
+                        type: string
+                      psyRd:
+                        description: |-
+                          PsyRd prefers a picture that looks as detailed as the source over one that
+                          is mathematically closer, from "0" to "5".
+                        pattern: ^([0-4](\.[0-9]{1,2})?|5(\.0{1,2})?)$
+                        type: string
+                      psyRdoq:
+                        description: |-
+                          PsyRdoq keeps fine detail and grain, from "0" to "50". It needs preset
+                          slow or slower.
+                        pattern: ^([1-4]?[0-9](\.[0-9]{1,2})?|50(\.0{1,2})?)$
+                        type: string
+                      sao:
+                        description: SAO is a filter against ringing. Turning it off
+                          keeps more fine detail.
+                        type: boolean
+                      strongIntraSmoothing:
+                        description: StrongIntraSmoothing prevents banding in flat
+                          areas, but can blur them.
+                        type: boolean
+                      tune:
+                        enum:
+                        - animation
+                        - grain
+                        - psnr
+                        - ssim
+                        - fastdecode
+                        - zerolatency
+                        type: string
+                    required:
+                    - crf
+                    - preset
+                    type: object
+                    x-kubernetes-validations:
+                    - message: the last crf rule must have minWidth 0, so that every
+                        file matches
+                      rule: self.crf[size(self.crf)-1].minWidth == 0
+                    - message: order crf rules from widest to narrowest, or some can
+                        never match
+                      rule: self.crf.map(r, -r.minWidth).isSorted() && self.crf.all(a,
+                        self.crf.exists_one(b, b.minWidth == a.minWidth))
+                    - message: crf values must be 0 to 51
+                      rule: self.crf.all(r, r.value <= 51)
+                    - message: aqStrength has no effect with aqMode Disabled
+                      rule: '!has(self.aqStrength) || !has(self.aqMode) || self.aqMode
+                        != ''Disabled'''
+                    - message: aqMode also needs aqStrength here, because this preset
+                        or tune sets the strength to 0
+                      rule: '!has(self.aqMode) || self.aqMode == ''Disabled'' || has(self.aqStrength)
+                        || !(self.preset in [''ultrafast'', ''superfast''] || (has(self.tune)
+                        && self.tune == ''psnr''))'
+                    - message: psyRdoq has no effect with presets faster than slow
+                      rule: '!has(self.psyRdoq) || self.preset in [''slow'', ''slower'',
+                        ''veryslow'', ''placebo'']'
+                    - message: preset ultrafast allows at most 4 bframes
+                      rule: '!has(self.bframes) || self.bframes <= 4 || self.preset
+                        != ''ultrafast'''
+                    - message: tune zerolatency does not allow bframes
+                      rule: '!has(self.bframes) || self.bframes == 0 || !has(self.tune)
+                        || self.tune != ''zerolatency'''
+                required:
+                - pixelFormat
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one encoder block (x265, svtav1, x264 or vp9) is
+                    required
+                  rule: '[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9)].exists_one(set,
+                    set)'
+                - message: hdr Keep needs the 10-bit pixelFormat yuv420p10le
+                  rule: '!has(self.hdr) || self.hdr != ''Keep'' || self.pixelFormat
+                    == ''yuv420p10le'''
+                - message: x264.profile is only for the 8-bit pixelFormat yuv420p
+                  rule: '!has(self.x264) || !has(self.x264.profile) || self.pixelFormat
+                    == ''yuv420p'''
+                - message: 'the deinterlace block needs interlaced: Deinterlace'
+                  rule: '!has(self.deinterlace) || (has(self.interlaced) && self.interlaced
+                    == ''Deinterlace'')'
+            required:
+            - container
+            - video
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true

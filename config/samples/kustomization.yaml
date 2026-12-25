@@ -1,0 +1,7 @@
+# The volume is not included, because it needs your NFS server first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ffkube
+resources:
+  - ../../profiles
+  - libraries.yaml

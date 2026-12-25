@@ -1,0 +1,44 @@
+# Development
+
+Needs Go 1.27. The converter needs `ffmpeg` (with libx265, libsvtav1, libx264 and libvpx) and `ffprobe` on the
+`PATH`; `make ffmpeg` downloads the version that the image uses.
+
+```sh
+make build     # both programs, into bin/
+make images    # both container images, needs Docker
+make test      # downloads ffmpeg and Kubernetes test programs on first use
+```
+
+There are two images. `operator` watches folders and starts Jobs. `converter`
+runs in the Jobs and contains ffmpeg. The ffmpeg version is set in the
+`Dockerfile` and nowhere else.
+
+If `/tmp` is small, set `TMPDIR` and `GOTMPDIR` to a folder with more space.
+
+## Tests
+
+`make test` runs everything: conversions with real ffmpeg and short generated clips, and
+the operator against a real API server, scheduler and Job controller, without Docker. It
+needs Linux on amd64 and takes a few minutes. After a change in `api/`, run `make generate`
+and commit the result.
+
+A mistake here can cost someone their originals. So every fix comes with a test that fails
+without it.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `profiles/` | Conversion rules for anime and gameplay, and an example with every option |
+| `api/v1alpha1/` | Kubernetes API types |
+| `internal/plan/` | Rules to ffmpeg arguments |
+| `internal/media/` | Reading files with ffprobe |
+| `internal/convert/` | Encoding, verification, safe publishing |
+| `internal/controller/` | Scanning, queue, Jobs |
+| `config/` | Deployment files and samples |
+
+## Release
+
+A Git tag such as `v0.1.0` builds both images and the chart and publishes them on
+`ghcr.io`. Before that, move the entries of `CHANGELOG.md` from "Unreleased" to a section
+with the version, such as `## 0.1.0`; it becomes the text of the release.

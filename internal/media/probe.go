@@ -1,0 +1,320 @@
+// Package media inspects files with ffprobe.
+package media
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrUnreadable means ffprobe could not make sense of the file.
+var ErrUnreadable = errors.New("not a readable media file")
+
+type Stream struct {
+	Index       int    `json:"index"`
+	Type        string `json:"codec_type"`
+	Codec       string `json:"codec_name"`
+	Profile     string `json:"profile"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	PixelFormat string `json:"pix_fmt"`
+	Channels    int    `json:"channels"`
+	// ChannelLayout is empty or "unknown" if the file does not say.
+	ChannelLayout string            `json:"channel_layout"`
+	AvgFrameRate  string            `json:"avg_frame_rate"`
+	Tags          map[string]string `json:"tags"`
+	Disposition   map[string]int    `json:"disposition"`
+	Transfer      string            `json:"color_transfer"`
+	Primaries     string            `json:"color_primaries"`
+	Matrix        string            `json:"color_space"`
+	Range         string            `json:"color_range"`
+	CodecTag      string            `json:"codec_tag_string"`
+	SideData      []SideData        `json:"side_data_list"`
+	FieldOrder    string            `json:"field_order"`
+	// Fields is only set after CountFields.
+	Fields Fields `json:"-"`
+	// FrameData comes from the first frames. Most files have their HDR data
+	// only there.
+	FrameData []SideData `json:"-"`
+}
+
+type SideData struct {
+	Type     string  `json:"side_data_type"`
+	Rotation float64 `json:"rotation"` // degrees, only for "Display Matrix"
+
+	// Only for "Mastering display metadata". Fractions, such as "34000/50000".
+	RedX         string `json:"red_x"`
+	RedY         string `json:"red_y"`
+	GreenX       string `json:"green_x"`
+	GreenY       string `json:"green_y"`
+	BlueX        string `json:"blue_x"`
+	BlueY        string `json:"blue_y"`
+	WhiteX       string `json:"white_point_x"`
+	WhiteY       string `json:"white_point_y"`
+	MinLuminance string `json:"min_luminance"`
+	MaxLuminance string `json:"max_luminance"`
+
+	// Only for "Content light level metadata".
+	MaxContent int `json:"max_content"`
+	MaxAverage int `json:"max_average"`
+}
+
+// ShownSize is the size a player shows. Phones store portrait videos lying on
+// their side, with a note to turn them. ffmpeg turns them when it encodes.
+func (s Stream) ShownSize() (width, height int) {
+	for _, d := range s.SideData {
+		if math.Abs(math.Mod(d.Rotation, 180)) == 90 {
+			return s.Height, s.Width
+		}
+	}
+	return s.Width, s.Height
+}
+
+// Rotated reports whether a player turns the picture.
+func (s Stream) Rotated() bool {
+	return slices.ContainsFunc(s.SideData, func(d SideData) bool { return d.Rotation != 0 })
+}
+
+// Language returns the normalised language, or "und" if there is no tag.
+func (s Stream) Language() string {
+	for k, v := range s.Tags {
+		if strings.EqualFold(k, "language") {
+			return NormalizeLanguage(v)
+		}
+	}
+	return "und"
+}
+
+// CoverArt reports whether a video stream is just an embedded picture.
+func (s Stream) CoverArt() bool { return s.Type == "video" && s.Disposition["attached_pic"] == 1 }
+
+type Info struct {
+	Path     string
+	Size     int64
+	Duration time.Duration // from the file header; 0 if missing
+	Streams  []Stream
+}
+
+func (i *Info) OfType(t string) []Stream {
+	var out []Stream
+	for _, s := range i.Streams {
+		if s.Type == t && !s.CoverArt() {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// languages maps the codes seen in practice to ISO 639-2.
+var languages = map[string]string{
+	"ja": "jpn", "jp": "jpn", "japanese": "jpn",
+	"en": "eng", "english": "eng",
+	"de": "deu", "ger": "deu", "german": "deu",
+	"fr": "fra", "fre": "fra", "french": "fra",
+	"zh": "zho", "chi": "zho", "chinese": "zho",
+	"es": "spa", "it": "ita", "pt": "por", "ko": "kor", "ru": "rus", "pl": "pol", "ar": "ara",
+	"sv": "swe", "da": "dan", "no": "nor", "nb": "nob", "fi": "fin", "hu": "hun", "tr": "tur", "uk": "ukr",
+	"el": "ell", "gre": "ell", "ro": "ron", "rum": "ron", "he": "heb", "hi": "hin", "th": "tha", "vi": "vie", "id": "ind",
+	"nl": "nld", "dut": "nld", "cs": "ces", "cze": "ces",
+	"": "und", "unk": "und", "unknown": "und",
+}
+
+// NormalizeLanguage turns "ja", "JPN" or "ja-JP" into "jpn".
+func NormalizeLanguage(l string) string {
+	l = strings.ToLower(strings.TrimSpace(l))
+	l, _, _ = strings.Cut(l, "-")
+	if n, ok := languages[l]; ok {
+		return n
+	}
+	return l
+}
+
+// Prober runs ffprobe, and ffmpeg where ffprobe cannot look into the pictures.
+type Prober struct{ FFprobe, FFmpeg string }
+
+func (p Prober) Probe(ctx context.Context, path string) (*Info, error) {
+	out, err := p.run(ctx, "-show_format", "-show_streams", "-of", "json", "file:"+path)
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Streams []Stream `json:"streams"`
+		Format  struct {
+			Duration string `json:"duration"`
+			Size     string `json:"size"`
+		} `json:"format"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, fmt.Errorf("parse ffprobe output: %w", err)
+	}
+	info := &Info{Path: path, Streams: raw.Streams}
+	info.Size, _ = strconv.ParseInt(raw.Format.Size, 10, 64)
+	info.Duration, _ = seconds(raw.Format.Duration)
+	for i, s := range info.Streams {
+		if s.Type != "video" || s.CoverArt() {
+			continue
+		}
+		if info.Streams[i].FrameData, err = p.frameData(ctx, path, s.Index); err != nil {
+			return nil, err
+		}
+	}
+	return info, nil
+}
+
+// frameData decodes the first frames of a stream and returns what is attached to
+// them.
+func (p Prober) frameData(ctx context.Context, path string, stream int) ([]SideData, error) {
+	out, err := p.run(ctx, "-select_streams", strconv.Itoa(stream), "-read_intervals", "%+#8",
+		"-show_entries", "frame=media_type:frame_side_data", "-of", "json", "file:"+path)
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Frames []struct {
+			SideData []SideData `json:"side_data_list"`
+		} `json:"frames"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, fmt.Errorf("parse ffprobe output: %w", err)
+	}
+	var data []SideData
+	for _, f := range raw.Frames {
+		data = append(data, f.SideData...)
+	}
+	return data, nil
+}
+
+func (p Prober) run(ctx context.Context, args ...string) ([]byte, error) {
+	return output(ctx, p.FFprobe, append([]string{"-v", "error", "-protocol_whitelist", "file"}, args...)...)
+}
+
+func output(ctx context.Context, program string, args ...string) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, probeError(ctx, err, stderr.String())
+	}
+	return stdout.Bytes(), nil
+}
+
+func probeError(ctx context.Context, err error, stderr string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if exit := new(exec.ExitError); errors.As(err, &exit) && exit.Exited() {
+		return fmt.Errorf("%w: %s", ErrUnreadable, strings.TrimSpace(stderr))
+	}
+	return fmt.Errorf("inspect the file: %w", err)
+}
+
+// Track summarises the packets that are really in one stream.
+type Track struct {
+	Packets    int64
+	Bytes      int64
+	Start, End time.Duration
+}
+
+func (t Track) Span() time.Duration { return t.End - t.Start }
+
+type Tracks map[int]Track
+
+// End is the latest point covered by any track.
+func (t Tracks) End() time.Duration {
+	var end time.Duration
+	for _, tr := range t {
+		end = max(end, tr.End)
+	}
+	return end
+}
+
+// ScanPackets reads the whole file. Headers can claim a duration that the
+// file does not contain, for example after an interrupted download; the
+// packets cannot.
+func (p Prober) ScanPackets(ctx context.Context, path string) (Tracks, error) {
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, p.FFprobe, "-v", "error", "-protocol_whitelist", "file",
+		"-show_entries", "packet=stream_index,pts_time,dts_time,duration_time,size",
+		"-of", "compact=p=0", "file:"+path)
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("run ffprobe: %w", err)
+	}
+	tracks := Tracks{}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		tracks.add(sc.Text())
+	}
+	scanErr := sc.Err()
+	if scanErr != nil {
+		_ = cmd.Process.Kill()
+	}
+	if err := cmd.Wait(); err != nil && scanErr == nil {
+		return nil, probeError(ctx, err, stderr.String())
+	}
+	return tracks, scanErr
+}
+
+func (t Tracks) add(line string) {
+	index := -1
+	var size int64
+	var pts, dts, dur time.Duration
+	var hasPTS, hasDTS bool
+	for field := range strings.SplitSeq(line, "|") {
+		k, v, _ := strings.Cut(field, "=")
+		switch k {
+		case "stream_index":
+			if n, err := strconv.Atoi(v); err == nil {
+				index = n
+			}
+		case "pts_time":
+			pts, hasPTS = seconds(v)
+		case "dts_time":
+			dts, hasDTS = seconds(v)
+		case "duration_time":
+			dur, _ = seconds(v)
+		case "size":
+			size, _ = strconv.ParseInt(v, 10, 64)
+		}
+	}
+	if index < 0 {
+		return
+	}
+	tr, seen := t[index]
+	tr.Packets++
+	tr.Bytes += size
+	if !hasPTS {
+		pts, hasPTS = dts, hasDTS
+	}
+	if hasPTS {
+		if !seen || pts < tr.Start {
+			tr.Start = pts
+		}
+		if !seen || pts+dur > tr.End {
+			tr.End = pts + dur
+		}
+	}
+	t[index] = tr
+}
+
+func seconds(s string) (time.Duration, bool) {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return time.Duration(f * float64(time.Second)), true
+}

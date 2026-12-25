@@ -1,0 +1,27 @@
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: anime-h265
+spec:
+  container: mkv
+  skip:                         # move without converting
+    codecs: [hevc]
+    maxSize: 500Mi
+  video:
+    pixelFormat: yuv420p10le    # 10-bit
+    x265:
+      preset: slow
+      tune: animation
+      crf:                      # first match on source width wins
+        - { minWidth: 1801, value: 22 }   # 1080p and larger
+        - { minWidth: 0,    value: 20 }
+  audio:
+    keepLanguages: [jpn]
+    whenNoMatch: KeepAll
+    convertLossless: { codec: aac, bitrate: 224k }
+  subtitles:
+    keepLanguages: [eng, und]   # und = untagged
+  attachments: Keep             # fonts used by styled subtitles
+  verify:
+    maxDurationDrift: 2s
+    minSavingPercent: 5

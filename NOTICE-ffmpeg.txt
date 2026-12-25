@@ -1,0 +1,12 @@
+This image contains ffmpeg and ffprobe, which are separate programs. ffkube only
+starts them. They are not covered by the license of ffkube.
+
+License: GNU General Public License, version 3 or later, because this build
+includes x264, x265 and other GPL libraries. The text is in
+/usr/share/common-licenses/GPL-3.
+
+Source: the binaries are copied unchanged from the image mwader/static-ffmpeg,
+under the tag that the Dockerfile of ffkube names. versions.json in this folder
+lists the version of ffmpeg and of every library in it. For the same tag, the
+Dockerfile at https://github.com/wader/static-ffmpeg has the address and
+checksum of each source archive, and all build steps.

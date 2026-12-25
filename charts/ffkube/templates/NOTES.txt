@@ -1,0 +1,11 @@
+ffkube watches the namespace {{ .Release.Namespace }}. It starts once the PersistentVolumeClaim
+"{{ .Values.media.claim }}" exists there:
+
+  kubectl -n {{ .Release.Namespace }} get pvc,pods
+
+Then add a TranscodeProfile and a MediaLibrary. With "mode: Report", a library only
+shows what would happen to each file and changes nothing.
+
+Before uninstalling, delete the libraries while the operator still runs:
+
+  kubectl -n {{ .Release.Namespace }} delete medialibraries --all

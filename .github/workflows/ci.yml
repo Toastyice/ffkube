@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # before a release
+
+permissions:
+  contents: read
+
+env:
+  K8S_DIR: ${{ github.workspace }}/.cache/k8s
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: test -z "$(gofmt -l api cmd internal | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go mod tidy -diff
+      # The generated files must match the Go types.
+      - run: make generate && git diff --exit-code
+      # Security holes that this code really calls. They appear without any change
+      # here, so this warns and does not block.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        continue-on-error: true
+
+  # Rules, conversion and file handling, with real ffmpeg runs.
+  converter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.K8S_DIR }}
+          key: ffmpeg-${{ hashFiles('Dockerfile', 'Makefile') }}
+      - run: make ffmpeg # the one from the Dockerfile
+      - run: PATH="$(make -s print-ffmpeg):$PATH" go test -parallel 4 ./cmd/... ./internal/convert ./internal/media ./internal/plan ./internal/profile
+
+  # The operator against a real API server, scheduler and Job controller, and the chart.
+  operator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.K8S_DIR }}
+          key: k8s-${{ hashFiles('Makefile') }}
+      - run: make test-tools
+      - run: KUBEBUILDER_ASSETS="$(make -s print-assets)" HELM="$(make -s print-helm)" go test ./internal/controller
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: make images
+      - run: docker run --rm --entrypoint ffmpeg ffkube/converter:dev -version

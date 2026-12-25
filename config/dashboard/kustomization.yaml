@@ -1,0 +1,11 @@
+# Optional: the Grafana dashboard as a ConfigMap. Grafana's Helm chart loads every
+# ConfigMap with this label if its dashboard sidecar is on.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ffkube
+configMapGenerator:
+  - name: ffkube-dashboard
+    files: [ffkube.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }

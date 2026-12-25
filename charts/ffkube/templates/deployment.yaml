@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ffkube.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "ffkube.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ffkube.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "ffkube.name" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ int64 .Values.conversion.runAsUser }}
+        runAsGroup: {{ int64 .Values.conversion.runAsGroup }}
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: operator # the program looks for this name
+          image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) | quote }}
+          {{- with .Values.image.pullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          args:
+            - {{ printf "--media-claim=%s" .Values.media.claim | quote }}
+            {{- with include "ffkube.priorityClass" . }}
+            - {{ printf "--priority-class=%s" . | quote }}
+            {{- end }}
+            {{- with .Values.converterImage }}
+            - {{ printf "--converter-image=%s" . | quote }}
+            {{- end }}
+            {{- with .Values.conversion }}
+            - --run-as-user={{ int64 .runAsUser }}
+            - --run-as-group={{ int64 .runAsGroup }}
+            {{- with .nodes }}
+            - {{ printf "--nodes=%s" (join "," .) | quote }}
+            {{- end }}
+            - {{ printf "--cpu=%v" .cpu | quote }}
+            - {{ printf "--memory=%s" .memory | quote }}
+            - {{ printf "--memory-limit=%s" .memoryLimit | quote }}
+            - --retries={{ int .retries }}
+            - {{ printf "--job-deadline=%s" .jobDeadline | quote }}
+            - {{ printf "--keep-succeeded=%s" .keepSucceeded | quote }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          ports:
+            - { name: metrics, containerPort: 8080 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8081 }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: media, mountPath: /media, readOnly: true }
+      volumes:
+        - name: media
+          persistentVolumeClaim: { claimName: {{ .Values.media.claim | quote }} }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

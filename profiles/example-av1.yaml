@@ -1,0 +1,40 @@
+# Every option of the AV1 encoder SVT-AV1, to copy from. The values work together,
+# but they are examples and no recommendation. Only preset and crf are required.
+# It is not installed with the other profiles. For everything outside of the
+# svtav1 block, see example-all-options.yaml.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-av1
+spec:
+  container: mkv
+  skip:
+    codecs: [av1]
+    maxSize: 500Mi
+
+  video:
+    pixelFormat: yuv420p10le      # 10-bit suits AV1 even if the source has 8
+
+    svtav1:                       # instead of x265; a profile has exactly one of them
+      preset: 5                   # 1 to 9: lower numbers make smaller files and take longer
+      crf:                        # 1 (best) to 63; not comparable with the numbers of x265
+        - { minWidth: 1801, value: 30 }   # first match on source width wins
+        - { minWidth: 0,    value: 27 }   # the last rule must have minWidth 0
+
+      # The rest is for fine tuning. Without these, preset decides.
+      tune: VQ                    # aims for how it looks: VQ, or for a measurement:
+                                  # PSNR (default) or SSIM
+      filmGrain:                  # for grainy films: the player draws new grain
+        level: 8                  # 1 to 50; more is for stronger grain
+        denoise: true             # removes the old grain first: saves most space, but
+                                  # can blur fine detail; default false
+      varianceBoost: 2            # more bits for areas with little contrast, 1 to 4; default off
+      luminanceBias: 10           # more bits for dark scenes, 0 (off) to 100
+      acBias: "1.0"               # looks detailed rather than mathematically close, 0 to 8;
+                                  # fractions need quotes
+      sharpness: 1                # -7 (softer) to 7 (sharper)
+      fastDecode: 1               # easier to play on weak devices, 0 (off) to 2; not with preset 9
+      keyframeSeconds: 5          # how far apart the points are that a player can jump to
+
+  audio: {}                       # keeps all tracks
+  subtitles: {}
