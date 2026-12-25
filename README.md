@@ -1,8 +1,12 @@
-<img src="docs/icon.svg" alt="" width="96" align="right">
+<div align="center">
+
+<img src="docs/icon.svg" alt="" width="112">
 
 # ffkube
 
 Converts your video library with ffmpeg on Kubernetes, one Job per file.
+
+</div>
 
 ffkube watches folders on a network share. Each new file is converted to H.265, AV1, H.264 or
 VP9 on a free node, checked, and moved to the output folder. The original goes to the trash
