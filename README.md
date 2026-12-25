@@ -31,11 +31,6 @@ series   hevc      0          Convert               412.6 GB (47%)   True    sca
 
 ## Quick start
 
-> [!NOTE]
-> **There is no release yet**, so the images and the chart in step 2 cannot be downloaded so
-> far. Until then, [build the images yourself](docs/install.md#kustomize), or
-> [try it on your own computer](config/local/README.md).
-
 You need Kubernetes 1.34 or newer with amd64 nodes that have 3 GiB of memory free, Helm, and
 a share that all nodes can write to. Without a share, [try it on your own computer](config/local/README.md).
 
@@ -52,7 +47,7 @@ kubectl apply -f media-volume.yaml
 **2. Install.** The two numbers are the account that owns the files on the share:
 
 ```sh
-helm install ffkube oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0 \
+helm install ffkube oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0-rc.1 \
   --namespace ffkube --set conversion.runAsUser=1000 --set conversion.runAsGroup=1000
 ```
 

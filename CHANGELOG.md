@@ -6,9 +6,12 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.1.0-rc.1
 
-First version:
+A test release of the first version, in use on one cluster. Try it with copies of your files
+first. Not tested yet: a NAS that restarts or a disk that is full during a conversion.
+
+It can do this:
 
 - Converts videos to H.265, AV1, H.264 or VP9, one Kubernetes Job per file and at most one
   per node
