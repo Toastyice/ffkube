@@ -18,6 +18,9 @@ func validateSkip(rules []v1alpha1.SkipRule, bad func(string, ...any)) {
 		if reflect.ValueOf(r).IsZero() {
 			bad("spec.skip[%d]: is empty and would match every file", i)
 		}
+		if empty(r.Codecs) || empty(r.PixelFormats) || empty(r.Containers) || empty(r.HDR) || empty(r.AudioCodecs) || empty(r.Audio) {
+			bad("spec.skip[%d]: a list must not be empty", i)
+		}
 		if r.MaxSize != nil && r.MaxSize.Sign() <= 0 {
 			bad("spec.skip[%d].maxSize: must be positive", i)
 		}
@@ -50,3 +53,6 @@ func validateSkip(rules []v1alpha1.SkipRule, bad func(string, ...any)) {
 		}
 	}
 }
+
+// empty is true for "codecs: []", but not if the field is missing.
+func empty[T any](list []T) bool { return list != nil && len(list) == 0 }

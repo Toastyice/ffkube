@@ -463,6 +463,7 @@ spec:
                     description: |-
                       MaxDurationDrift is how far the output may differ from the source.
                       Default 2s.
+                    maxLength: 32
                     pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
                     type: string
                   minSavingPercent:
@@ -490,6 +491,10 @@ spec:
                         type: integer
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: maxDurationDrift must be more than 0
+                  rule: '!has(self.maxDurationDrift) || duration(self.maxDurationDrift)
+                    > duration(''0s'')'
               video:
                 description: |-
                   VideoSpec has settings for every encoder, and one block for the encoder

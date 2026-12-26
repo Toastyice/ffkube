@@ -347,10 +347,12 @@ const (
 	AttachmentsRemove AttachmentPolicy = "Remove"
 )
 
+// +kubebuilder:validation:XValidation:rule="!has(self.maxDurationDrift) || duration(self.maxDurationDrift) > duration('0s')",message="maxDurationDrift must be more than 0"
 type VerifySpec struct {
 	// MaxDurationDrift is how far the output may differ from the source.
 	// Default 2s.
 	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:Pattern=`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`
 	MaxDurationDrift *metav1.Duration `json:"maxDurationDrift,omitempty"`
 	// MinSavingPercent keeps the original video if re-encoding a file that
