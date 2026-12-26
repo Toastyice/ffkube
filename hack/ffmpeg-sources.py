@@ -11,6 +11,7 @@ the rest are Rust packages and libraries of Alpine Linux. Every download is chec
 anything that this script does not know ends it with an error. Needs git and Docker.
 """
 
+import bz2
 import concurrent.futures
 import hashlib
 import http.client
@@ -56,6 +57,25 @@ def run(*args, **kw):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True, **kw).stdout
 
 
+def checksum(path, algorithm):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, algorithm).hexdigest()
+
+
+def bz2_inside(path):
+    with open(path, "rb") as f:
+        return f.read(3) == b"BZh"
+
+
+def pack_as_gzip(path):
+    """GitLab sometimes sends a bzip2 file under the name .tar.gz. The gzip program makes
+    the same bytes from it as GitLab does; the module of Python would not."""
+    new = path.with_name(path.name + ".new")
+    with bz2.open(path) as tar, open(new, "wb") as out, subprocess.Popen(["gzip", "-nc"], stdin=subprocess.PIPE, stdout=out) as gzip:
+        shutil.copyfileobj(tar, gzip.stdin)
+    new.replace(path)
+
+
 def download(url, path, algorithm=None, want=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(5):
@@ -74,8 +94,10 @@ def download(url, path, algorithm=None, want=None):
                 sys.exit(f"{url}: {e}")
             time.sleep(3 * 2**attempt)
     if want:
-        with open(path, "rb") as f:
-            got = hashlib.file_digest(f, algorithm).hexdigest()
+        got = checksum(path, algorithm)
+        if got != want and path.name.endswith(".tar.gz") and bz2_inside(path):
+            pack_as_gzip(path)
+            got = checksum(path, algorithm)
         if got != want:
             sys.exit(f"{url}: {algorithm} is {got}, expected {want}")
 
@@ -243,8 +265,7 @@ def main():
         files = sorted(f for f in top.rglob("*") if f.is_file())
         with open(top / "SHA256SUMS", "w") as sums:
             for f in files:
-                with open(f, "rb") as data:
-                    sums.write(f"{hashlib.file_digest(data, 'sha256').hexdigest()}  {f.relative_to(top)}\n")
+                sums.write(f"{checksum(f, 'sha256')}  {f.relative_to(top)}\n")
         with tarfile.open(output, "w") as tar:
             tar.add(top, top.name)
     print(f"{output.name}: {len(files)} files, {output.stat().st_size / 2**20:.0f} MiB")
