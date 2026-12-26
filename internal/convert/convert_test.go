@@ -444,7 +444,7 @@ func TestFailures(t *testing.T) {
 		{"source cut off", cut, ErrBadInput, true},
 		{"cut-off file is not skipped either", func(e *env) {
 			p, _ := profile.Load("../../profiles/anime-h265.yaml")
-			p.Spec.Skip.Codecs = []string{"h264"}
+			p.Spec.Skip[0].Codecs = []string{"h264"}
 			e.req.Profile = p
 			cut(e)
 		}, ErrBadInput, true},
@@ -939,7 +939,7 @@ func TestSecondRunAfterSuccess(t *testing.T) {
 // moveAll makes the profile move the file unchanged.
 func (e *env) moveAll() error {
 	size, err := resource.ParseQuantity("1Gi")
-	e.req.Profile.Spec.Skip = &v1alpha1.SkipRule{Codecs: []string{"hevc"}, MaxSize: size}
+	e.req.Profile.Spec.Skip = []v1alpha1.SkipRule{{Codecs: []string{"hevc"}, MaxSize: &size}}
 	return err
 }
 

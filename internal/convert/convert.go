@@ -106,7 +106,7 @@ func (c *Converter) Plan(ctx context.Context, path string, p *v1alpha1.Transcode
 	}
 	// This takes some seconds, so only if it matters. Build reports the error.
 	video, err := plan.MainVideo(info)
-	if err == nil && plan.ChecksPictures(&p.Spec.Video) && !plan.Moves(info, video, &p.Spec) {
+	if err == nil && plan.NeedsPictures(info, video, &p.Spec) {
 		fields, err := c.prober().CountFields(ctx, info, video)
 		if err != nil {
 			return info, nil, err

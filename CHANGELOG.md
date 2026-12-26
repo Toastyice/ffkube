@@ -6,6 +6,32 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
+## Unreleased
+
+**Before you upgrade:** `skip` in a profile is now a list. The operator cannot read *any* profile while
+one with the old form is stored, and Flux cannot replace it. So:
+
+1. Change the form in your files:
+
+   ```yaml
+   # before                # now
+   skip:                   skip:
+     codecs: [hevc]          - codecs: [hevc]
+     maxSize: 500Mi            maxSize: 500Mi
+   ```
+
+2. Delete the profiles that have `skip`: `kubectl -n ffkube delete transcodeprofile NAME`. Nothing new
+   starts without them; running conversions finish.
+3. Upgrade ffkube, then apply the changed profiles.
+
+If you upgraded first, delete these profiles and apply the changed ones.
+
+- `skip` has up to 10 rules, and new options: `maxBitrate`, `minWidth`, `maxWidth`, `maxDuration`,
+  `pixelFormats`, `containers`, `hdr`, `audioCodecs`, `audio` (Atmos and DTS:X) and `interlaced`.
+  `codecs` and `maxSize` are no longer required
+- Dolby Vision, HDR10+ and HLG can be moved to the output unchanged with `skip`, instead of being refused
+- Libraries can leave files out with `exclude`, `minSize` and `minAge`
+
 ## 0.1.0-rc.2
 
 A test release with three new ways to convert. Profiles for 0.1.0-rc.1 work without a change.

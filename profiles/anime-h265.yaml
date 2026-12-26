@@ -5,8 +5,7 @@ metadata:
 spec:
   container: mkv
   skip:                         # move without converting
-    codecs: [hevc]
-    maxSize: 500Mi
+    - { codecs: [hevc], maxSize: 500Mi }
   video:
     pixelFormat: yuv420p10le    # 10-bit
     x265:

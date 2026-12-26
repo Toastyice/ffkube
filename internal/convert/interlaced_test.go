@@ -206,3 +206,23 @@ func TestDeinterlaceOutput(t *testing.T) {
 		e.untouched()
 	})
 }
+
+// A skip rule for interlaced video looks at the pictures, although the profile itself
+// ignores the matter.
+func TestSkipInterlaced(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, source, action string }{
+		{"interlaced without a label", "testsrc2=s=720x576:r=50:d=4,interlace=scan=tff,setfield=prog", "moved"},
+		{"whole pictures", "testsrc2=s=720x576:r=25:d=4", "converted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, animeClip, "tv.mkv", "gameplay-h265")
+			must(ffmpeg("-f", "lavfi", "-i", tc.source, "-c:v", "mpeg2video", "-b:v", "8M", e.src()))
+			e.req.Profile.Spec.Skip = []v1alpha1.SkipRule{{Codecs: []string{"mpeg2video"}, Interlaced: new(true)}}
+			if r := e.mustConvert(); r.Action != tc.action {
+				t.Errorf("got %+v", r)
+			}
+		})
+	}
+}

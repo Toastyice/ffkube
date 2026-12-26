@@ -84,12 +84,6 @@ func MainVideo(info *media.Info) (media.Stream, error) {
 	return videos[0], nil
 }
 
-// Moves reports whether the profile puts the file into the output unchanged.
-func Moves(info *media.Info, video media.Stream, spec *v1alpha1.TranscodeProfileSpec) bool {
-	s := spec.Skip
-	return s != nil && slices.Contains(s.Codecs, video.Codec) && info.Size < s.MaxSize.Value()
-}
-
 // ChecksPictures reports whether the profile wants to know if a video is really
 // interlaced, whatever its label says. An empty setting does not.
 func ChecksPictures(spec *v1alpha1.VideoSpec) bool {
@@ -106,8 +100,8 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 		return nil, fmt.Errorf("%w: video has no dimensions", ErrUnsupported)
 	}
 
-	if Moves(info, video, spec) {
-		return &Plan{Move: true, Reason: fmt.Sprintf("already %s and smaller than %s", video.Codec, spec.Skip.MaxSize.String())}, nil
+	if why := skipReason(info, video, spec); why != "" {
+		return &Plan{Move: true, Reason: why}, nil
 	}
 
 	if spec.Video.Copy != nil && nothingToDo(info, video, spec) {

@@ -116,7 +116,7 @@ every field.
 
 - GPU encoding; it uses the CPU only
 - encoding HLG, HDR10+ and Dolby Vision; such files are refused and stay where they are,
-  unless the profile only copies the video
+  unless the profile only copies the video or moves such files unchanged
 - arm64
 - splitting one file across several nodes, scripts and a web interface
 

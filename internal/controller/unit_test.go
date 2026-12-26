@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,16 +42,111 @@ func TestScan(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(root, "empty.mkv"), nil, 0o644)
 	_ = os.Symlink(filepath.Join(root, "a.mkv"), filepath.Join(root, "link.mkv"))
-	found, skipped, err := scan(context.Background(), root, []string{"mkv", ".mp4"})
+	spec := &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv", ".mp4"}}
+	found, err := scan(context.Background(), root, spec, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var names []string
-	for _, f := range found {
+	for _, f := range found.files {
 		names = append(names, f.Source)
 	}
-	if err != nil || skipped != 1 || !slices.Equal(names, []string{"S 1/b.MP4", "a.mkv"}) {
-		t.Errorf("%q skipped=%d err=%v", names, skipped, err)
+	if found.badName != 1 || !slices.Equal(names, []string{"S 1/b.MP4", "a.mkv"}) {
+		t.Errorf("%q bad names=%d", names, found.badName)
 	}
-	if _, _, err := scan(context.Background(), root+"/missing", nil); err == nil {
+	if _, err := scan(context.Background(), root+"/missing", spec, nil, time.Now()); err == nil {
 		t.Error("a missing folder must be reported")
+	}
+}
+
+func TestScanLeavesOut(t *testing.T) {
+	root, now := t.TempDir(), time.Now()
+	for name, f := range map[string]struct {
+		size int
+		age  time.Duration
+	}{
+		"Show/e1.mkv":           {100, 25 * time.Hour},
+		"Show/e2.mkv":           {99, 25 * time.Hour},
+		"Show/e3.mkv":           {100, 23 * time.Hour},
+		"Show/e4.mkv":           {100, 24 * time.Hour},
+		"Show/e1-SAMPLE.mkv":    {100, 25 * time.Hour},
+		"Show/sample.nfo":       {100, 25 * time.Hour},
+		"Show/extras/a.mkv":     {100, 25 * time.Hour},
+		"Show/extras/sub/b.mkv": {100, 25 * time.Hour},
+		"Show/tomorrow.mkv":     {100, -24 * time.Hour},
+	} {
+		p := filepath.Join(root, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, make([]byte, f.size), 0o644),
+			os.Chtimes(p, now.Add(-f.age), now.Add(-f.age))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(s *scanned) (out []string) {
+		for _, f := range s.files {
+			out = append(out, f.Source)
+		}
+		return out
+	}
+	exclude, err := newExcluder([]string{"Extras", "*sample*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	least := resource.MustParse("100")
+	spec := &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv"}, MinSize: &least, MinAge: &metav1.Duration{Duration: 24 * time.Hour}}
+	s, err := scan(t.Context(), root, spec, exclude, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names(s), []string{"Show/e1.mkv", "Show/e4.mkv"}) {
+		t.Errorf("found %q", names(s))
+	}
+	if want := "; 2 files or folders excluded; 1 files smaller than minSize; 2 files not as old as minAge yet"; s.message() != want {
+		t.Errorf("got %q, want %q", s.message(), want)
+	}
+	s, err = scan(t.Context(), root, &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv"}}, nil, now)
+	if err != nil || len(s.files) != 8 || s.message() != "" {
+		t.Errorf("without filters: %q %q %v", names(s), s.message(), err)
+	}
+}
+
+func TestExclude(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, path string
+		want          bool
+	}{
+		{"Extras", "Show/Extras", true}, // the scan then does not look inside
+		{"extras", "Extras", true},
+		{"Extras", "Show/Extras 2", false},
+		{"*-sample.*", "a/b/Film-Sample.mkv", true},
+		{"*-sample.*", "a-sample.b/x.mkv", false}, // the folder matches by itself
+		{"*-sample.*", "sample.mkv", false},
+		{"**/Extras/**", "Show/Extras/a.mkv", true},
+		{"**/Extras/**", "Extras/a/b.mkv", true},
+		{"**/Extras/**", "Show/Extras", true},
+		{"Old/*", "Old/a.mkv", true},
+		{"Old/*", "New/Old/a.mkv", false},
+		{"Old/*.mkv", "Old/x/a.mkv", false},
+		{"Old/**/*.mkv", "Old/x/y/a.mkv", true},
+		{"Old/**/*.mkv", "Old/a.mkv", true},
+		{"**/a/**/b/c", "a/b/x/a/b/c", true},
+		{"**/a/b", "a/b/c", false},
+		{"a/b", "a", false},
+		{"S0[1-3]", "Show/S02", true},
+		{"ÜBER*", "über uns.mkv", true},
+		{strings.Repeat("**/a/", 60) + "b", strings.Repeat("a/", 60) + "c", false}, // must not take ages
+	} {
+		e, err := newExcluder([]string{"never", tc.pattern})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.matches(tc.path); got != tc.want {
+			t.Errorf("%.40q on %.40q: %v, want %v", tc.pattern, tc.path, got, tc.want)
+		}
+	}
+	for _, p := range []string{"[", "a/[b", "a[]b", "/a", "a/", "a//b", ""} {
+		if _, err := newExcluder([]string{p}); err == nil {
+			t.Errorf("%q must be refused", p)
+		}
 	}
 }
 

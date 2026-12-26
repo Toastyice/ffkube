@@ -101,25 +101,26 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 		return "InvalidProfile", err.Error(), nil
 	}
 
-	found, skipped, err := scan(ctx, filepath.Join(r.Options.MediaRoot, lib.Spec.InputPath), lib.Spec.Extensions)
+	exclude, err := newExcluder(lib.Spec.Exclude)
+	if err != nil {
+		return "InvalidExclude", err.Error(), nil
+	}
+	found, err := scan(ctx, filepath.Join(r.Options.MediaRoot, lib.Spec.InputPath), &lib.Spec, exclude, time.Now())
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", "", ctx.Err()
 		}
 		return "ScanFailed", err.Error(), nil
 	}
-	lib.Status.Files = int32(len(found))
-	if err := r.queue(ctx, lib, found); err != nil {
+	lib.Status.Files = int32(len(found.files))
+	if err := r.queue(ctx, lib, found.files); err != nil {
 		return "", "", err
 	}
 	message = "scanning"
 	if lib.Spec.Mode == v1alpha1.ModeReport {
 		message = "only reporting, no file is changed"
 	}
-	if skipped > 0 {
-		message += fmt.Sprintf("; %d files ignored because their names are not valid UTF-8", skipped)
-	}
-	return "Scanning", message, nil
+	return "Scanning", message + found.message(), nil
 }
 
 // outdated finds entries whose file was removed or replaced, and reports of a

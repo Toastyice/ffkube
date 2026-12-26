@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -52,6 +53,23 @@ type MediaLibrarySpec struct {
 	// Extensions to pick up, without a dot and in any case.
 	// +kubebuilder:validation:MinItems=1
 	Extensions []string `json:"extensions"`
+	// Exclude ignores files and folders below the input folder. They stay where
+	// they are. A pattern without a slash is a name anywhere, such as "*-sample.*" or
+	// "Extras". One with a slash is a path from the input folder, where ** stands
+	// for any number of folders. Upper and lower case are the same.
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=256
+	// +kubebuilder:validation:items:Pattern=`^[^/]+(/[^/]+)*$`
+	// +listType=atomic
+	Exclude []string `json:"exclude,omitempty"`
+	// MinSize ignores files that are smaller, such as samples.
+	MinSize *resource.Quantity `json:"minSize,omitempty"`
+	// MinAge ignores files until their modification time is this long ago. Many
+	// programs keep the old time when they copy or download, and such a file is
+	// not held back. There is no unit for days: 7 days are 168h.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:Pattern=`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`
+	MinAge *metav1.Duration `json:"minAge,omitempty"`
 	// Priority decides which library goes first. Higher wins, and equal
 	// priorities take the oldest file.
 	Priority int32 `json:"priority,omitempty"`

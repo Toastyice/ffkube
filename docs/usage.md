@@ -3,6 +3,7 @@
 - [Everyday commands](#everyday-commands)
 - [See what would happen first](#see-what-would-happen-first)
 - [Folders](#folders)
+- [Which files are picked up](#which-files-are-picked-up)
 - [Trash](#trash)
 - [Statistics and metrics](#statistics-and-metrics)
 - [Try the converter alone](#try-the-converter-alone)
@@ -55,6 +56,31 @@ may have the same `outputPath`, but each needs its own input, staging and trash.
 Folders below the input folder are kept in the output and the trash. Once the
 last file of such a folder is converted, the empty folder is removed from the
 input. A folder that still holds anything, such as a subtitle file, stays.
+
+## Which files are picked up
+
+A library takes files with the listed `extensions`, once they have stayed unchanged for `settleTime`. Names
+that start with a dot are always ignored. More can be left out:
+
+```yaml
+spec:
+  extensions: [mkv, mp4]
+  exclude: [Extras, "*-sample.*", "Old/**"]
+  minSize: 50Mi
+  minAge: 24h
+```
+
+- `exclude`: a pattern without a slash is the name of a file or folder anywhere. One with a slash is a
+  path from the input folder, where `**` stands for any number of folders. `*` is any text within a
+  name, `?` one character. Upper and lower case are the same. Nothing in an excluded folder is read.
+- `minSize`: smaller files are ignored.
+- `minAge`: a file is ignored until its modification time is this long ago. Many programs keep the old
+  time when they copy or download a file, and then it is not held back.
+
+These files stay in the input folder. Files that wait in the queue leave it when a new setting excludes
+them; running conversions finish. `kubectl get medialibraries` shows how many were left out. To move
+files to the output without converting them, use
+[skip](profiles.md#files-that-need-no-conversion) in the profile.
 
 ## Trash
 

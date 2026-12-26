@@ -10,6 +10,7 @@ profile, with a comment for each. The other encoders have examples of their own:
 
 - [Encoders](#encoders): [H.265](#h265), [AV1](#av1), [H.264](#h264), [VP9](#vp9),
   [ProRes](#prores), [FFV1](#ffv1), [Copy](#copy)
+- [Files that need no conversion](#files-that-need-no-conversion)
 - [Audio](#audio)
 - [MKV or MP4](#mkv-or-mp4)
 - [HDR](#hdr)
@@ -278,6 +279,44 @@ colours, HDR data, pixel shape and rotation must be the same. Cover pictures are
 with an encoder. No TVs or phones were tested, so try a few files with yours first.
 [example-copy.yaml](../profiles/example-copy.yaml) is a complete profile.
 
+## Files that need no conversion
+
+`skip` moves files to the output unchanged. It is a list of up to 10 rules. In a rule, everything must
+be true; one matching rule is enough:
+
+```yaml
+  skip:
+    - { codecs: [hevc, av1], maxBitrate: 4M }
+    - { codecs: [hevc, av1], maxWidth: 1000, maxBitrate: 1500k }
+    - hdr: [DolbyVision, HDR10Plus, HLG]     # cannot be encoded, and would be refused
+```
+
+| Option | Matches |
+|---|---|
+| `codecs` | video in one of these codecs |
+| `maxSize` | files smaller than this, such as `500Mi` |
+| `maxBitrate` | at most `4M` or `1500k` bits per second. This is the size of the whole file by its length, so audio counts too. Better than `maxSize` if files differ in length |
+| `minWidth`, `maxWidth` | videos at least or at most this many pixels wide |
+| `maxDuration` | files at most this long, such as `3m` for trailers |
+| `pixelFormats` | `yuv420p` has 8 bits, `yuv420p10le` has 10 |
+| `containers` | files that already are `mkv`, `mp4` or `mov` |
+| `hdr` | `HDR10`, `HDR10Plus`, `HLG` or `DolbyVision` |
+| `audioCodecs` | files in which **every** audio track has one of these codecs, or that have no audio. `pcm` is every kind of PCM. `dts` does not include DTS-HD MA, which is `dts-hd` |
+| `audio` | files in which at least one track has `Atmos` or `DTSX`, which lose their height information in a conversion |
+| `interlaced` | `true`: interlaced videos, `false`: only the others |
+
+> [!WARNING]
+> `interlaced` has to check the pictures, because labels in files are often wrong. The converter then
+> decodes about 400 frames, which takes some seconds for each file. Add `codecs` or another option to
+> the same rule: only files that match the rest of it are checked.
+
+The names of codecs and pixel formats are those of `ffprobe`. A rule does not match if the file does
+not say what it asks for, for example its length. With `mode: Report`, the message of each
+`Transcode` names the rule that matched.
+
+To leave files where they are instead of moving them, see
+[which files are picked up](usage.md#which-files-are-picked-up).
+
 ## Audio
 
 Audio is copied unless the profile says otherwise:
@@ -366,7 +405,8 @@ HDR10 videos are refused unless the profile keeps them, which needs 10-bit outpu
 ```
 
 The result must then have the same colour tags and brightness data, or the original
-stays. HDR10+, HLG and Dolby Vision cannot be encoded yet, only [copied](#copy). A refused file fails with that
+stays. HDR10+, HLG and Dolby Vision cannot be encoded yet, only [copied](#copy)
+or [moved unchanged](#files-that-need-no-conversion). A refused file fails with that
 message and stays where it is, unless the profile only moves it. VMAF was made for
 normal videos, so its score says little about HDR.
 

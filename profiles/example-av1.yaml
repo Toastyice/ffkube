@@ -9,8 +9,7 @@ metadata:
 spec:
   container: mkv
   skip:
-    codecs: [av1]
-    maxSize: 500Mi
+    - { codecs: [av1], maxSize: 500Mi }
 
   video:
     pixelFormat: yuv420p10le      # 10-bit suits AV1 even if the source has 8

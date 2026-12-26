@@ -100,9 +100,7 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	default:
 		bad("spec.container: must be mkv, mp4 or mov")
 	}
-	if s.Skip != nil && (len(s.Skip.Codecs) == 0 || s.Skip.MaxSize.Sign() <= 0) {
-		bad("spec.skip: codecs and a positive maxSize are required")
-	}
+	validateSkip(s.Skip, bad)
 	fixedFormat := s.Video.Copy != nil || s.Video.FFV1 != nil || s.Video.ProRes != nil
 	switch {
 	case fixedFormat && s.Video.PixelFormat != "":

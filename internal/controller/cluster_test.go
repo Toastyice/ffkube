@@ -23,6 +23,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	schedulingv1 "k8s.io/api/scheduling/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -593,6 +594,15 @@ func TestLibraryProblemsAreReported(t *testing.T) {
 	want("ScanFailed", metav1.ConditionFalse) // the folder does not exist
 	c.file("in/a.mkv", time.Hour)
 	want("Scanning", metav1.ConditionTrue)
+	lib.Spec.Exclude = []string{"[a"}
+	c.must(c.Update(c.ctx, lib))
+	want("InvalidExclude", metav1.ConditionFalse)
+	lib.Spec.Exclude = []string{"/a"}
+	if err := c.Update(c.ctx, lib); !apierrors.IsInvalid(err) {
+		t.Errorf("a pattern that starts with a slash: %v", err)
+	}
+	c.must(c.Get(c.ctx, client.ObjectKeyFromObject(lib), lib))
+	lib.Spec.Exclude = nil
 	lib.Spec.Suspend = true
 	c.must(c.Update(c.ctx, lib))
 	want("Suspended", metav1.ConditionTrue) // on purpose, so not a problem

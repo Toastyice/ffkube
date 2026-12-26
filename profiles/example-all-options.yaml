@@ -15,10 +15,23 @@ spec:
   container: mkv                  # mkv, or mp4: plays on more devices, but stores less;
                                   # or mov, for programs that edit videos
 
-  # Move a file unchanged if it has one of these codecs and is smaller than this.
+  # Move a file unchanged if one of these rules matches. In a rule, everything must be true.
   skip:
-    codecs: [hevc, av1]
-    maxSize: 500Mi
+    - codecs: [hevc, av1]
+      maxSize: 500Mi              # smaller than this
+    - codecs: [hevc, av1]
+      maxBitrate: 4M              # or 1500k; the whole file, so with audio
+      minWidth: 1280              # pixels
+      maxWidth: 1920
+      pixelFormats: [yuv420p10le] # only if it has 10 bits already
+      containers: [mkv]           # mkv, mp4, mov
+      audioCodecs: [aac, opus, ac3, eac3, dts]   # every track; also pcm and dts-hd (DTS-HD MA)
+    - hdr: [HDR10Plus, HLG, DolbyVision]         # cannot be encoded; or HDR10
+    - audio: [Atmos, DTSX]        # at least one track; a conversion loses the height
+    - maxDuration: 3m             # trailers
+    - codecs: [mpeg2video]
+      interlaced: true            # false: only if not. Decodes about 400 frames of each file
+                                  # that the rest of the rule matches: some seconds per file
 
   video:
     pixelFormat: yuv420p10le      # 10-bit; yuv420p is 8-bit

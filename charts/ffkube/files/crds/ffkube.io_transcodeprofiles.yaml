@@ -304,23 +304,140 @@ spec:
                     || !has(self.limits.memory) || quantity(string(self.requests.memory)).compareTo(quantity(string(self.limits.memory)))
                     <= 0'
               skip:
-                description: Skip selects files that are moved to the output unchanged.
-                properties:
-                  codecs:
-                    items:
+                description: |-
+                  Skip selects files that are moved to the output unchanged. One matching rule
+                  is enough.
+                items:
+                  description: |-
+                    SkipRule matches a file if everything that is set in it is true. A fact that the
+                    file does not tell, such as its duration, never matches.
+                  minProperties: 1
+                  properties:
+                    audio:
+                      description: |-
+                        Audio matches if at least one track has one of these. They lose their height
+                        information in every conversion.
+                      items:
+                        description: SpatialAudio is a kind of audio with height information.
+                        enum:
+                        - Atmos
+                        - DTSX
+                        type: string
+                      maxItems: 2
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    audioCodecs:
+                      description: |-
+                        AudioCodecs matches if every audio track has one of these, by the names of
+                        ffprobe. There are two more names: pcm is every kind of PCM, and dts-hd is
+                        DTS-HD MA, which dts does not include. A file without audio matches.
+                      items:
+                        type: string
+                      maxItems: 32
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    codecs:
+                      description: Codecs of the video, by the names of ffprobe, such
+                        as hevc, av1 or h264.
+                      items:
+                        type: string
+                      maxItems: 32
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    containers:
+                      description: Containers that the file may have now. A WebM file
+                        is not mkv.
+                      items:
+                        enum:
+                        - mkv
+                        - mp4
+                        - mov
+                        type: string
+                      maxItems: 3
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    hdr:
+                      description: HDR matches videos with one of these kinds of high
+                        dynamic range.
+                      items:
+                        description: HDRFormat is a kind of high dynamic range.
+                        enum:
+                        - HDR10
+                        - HDR10Plus
+                        - HLG
+                        - DolbyVision
+                        type: string
+                      maxItems: 4
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    interlaced:
+                      description: |-
+                        Interlaced matches interlaced videos, or with false only the others. Warning:
+                        labels in files are often wrong, so the converter has to decode about 400
+                        frames of each file to check this. That takes some seconds per file, but only
+                        if the rest of the rule matches.
+                      type: boolean
+                    maxBitrate:
+                      description: |-
+                        MaxBitrate matches files with at most this many bits per second, such as
+                        4M or 1500k. It is the size of the whole file by its duration, so it
+                        includes the audio.
+                      pattern: ^[1-9][0-9]{0,6}[kM]$
                       type: string
-                    minItems: 1
-                    type: array
-                  maxSize:
-                    anyOf:
-                    - type: integer
-                    - type: string
-                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
-                    x-kubernetes-int-or-string: true
-                required:
-                - codecs
-                - maxSize
-                type: object
+                    maxDuration:
+                      description: MaxDuration matches files that are at most this
+                        long.
+                      maxLength: 32
+                      pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+                      type: string
+                    maxSize:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      description: MaxSize matches files that are smaller than this.
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    maxWidth:
+                      description: MaxWidth matches videos that are at most this many
+                        pixels wide.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    minWidth:
+                      description: MinWidth matches videos that are at least this
+                        many pixels wide.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    pixelFormats:
+                      description: |-
+                        PixelFormats of the video, by the names of ffprobe. yuv420p has 8 bits,
+                        yuv420p10le has 10.
+                      items:
+                        type: string
+                      maxItems: 32
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                  type: object
+                  x-kubernetes-validations:
+                  - message: minWidth must not be higher than maxWidth
+                    rule: '!has(self.minWidth) || !has(self.maxWidth) || self.minWidth
+                      <= self.maxWidth'
+                  - message: maxSize must be more than 0
+                    rule: '!has(self.maxSize) || sign(quantity(string(self.maxSize)))
+                      > 0'
+                  - message: maxDuration must be more than 0
+                    rule: '!has(self.maxDuration) || duration(self.maxDuration) >
+                      duration(''0s'')'
+                maxItems: 10
+                type: array
+                x-kubernetes-list-type: atomic
               subtitles:
                 properties:
                   keepLanguages:
@@ -1057,7 +1174,8 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: skip has no use with video.copy, which never encodes the video
-              rule: '!has(self.video.copy) || !has(self.skip)'
+              rule: '!has(self.video.copy) || !has(self.skip) || size(self.skip) ==
+                0'
             - message: verify.vmaf and verify.minSavingPercent have no use with video.copy,
                 which never encodes the video
               rule: '!has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf)

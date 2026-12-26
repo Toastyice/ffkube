@@ -12,8 +12,7 @@ metadata:
 spec:
   container: mov                  # the usual one for editing; mkv works too, mp4 does not
   skip:                           # moves these unchanged instead of encoding them again
-    codecs: [prores]
-    maxSize: 1Ti
+    - codecs: [prores]
 
   video:                          # without pixelFormat: ProRes always gets 4:2:2 with 10 bits
     prores:                       # instead of x265; a profile has exactly one encoder block

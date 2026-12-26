@@ -36,12 +36,14 @@ spec: {profileRef: {name: p}, inputPath: in, outputPath: out, stagingPath: stagi
 	const profile = `apiVersion: ffkube.io/v1alpha1
 kind: TranscodeProfile
 metadata: {name: rules, namespace: default}
-spec: {container: mkv, video: {pixelFormat: yuv420p, x265: {preset: slow, crf: [{minWidth: 0, value: 20}]}}, verify: {}}
+spec: {container: mkv, video: {pixelFormat: yuv420p, x265: {preset: slow, crf: [{minWidth: 0, value: 20}]}}, verify: {}, skip: [{codecs: [hevc]}]}
 `
 	for _, field := range []struct{ name, text, old, new string }{
 		{"retention", library, "path: trash", "path: trash, retention: "},
 		{"scanInterval", library, "extensions: [mkv]", "extensions: [mkv], scanInterval: "},
 		{"settleTime", library, "extensions: [mkv]", "extensions: [mkv], settleTime: "},
+		{"minAge", library, "extensions: [mkv]", "extensions: [mkv], minAge: "},
+		{"maxDuration", profile, "codecs: [hevc]", "codecs: [hevc], maxDuration: "},
 		{"maxDurationDrift", profile, "verify: {", "verify: {maxDurationDrift: "},
 	} {
 		for value, valid := range map[string]bool{

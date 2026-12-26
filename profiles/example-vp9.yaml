@@ -12,8 +12,7 @@ metadata:
 spec:
   container: mkv
   skip:
-    codecs: [vp9]
-    maxSize: 500Mi
+    - { codecs: [vp9], maxSize: 500Mi }
 
   video:
     pixelFormat: yuv420p          # many older devices play VP9 only with 8 bits

@@ -12,8 +12,7 @@ metadata:
 spec:
   container: mkv                  # the only one for FFV1
   skip:
-    codecs: [ffv1]                # already in the archive format; moved as they are
-    maxSize: 1Ti
+    - codecs: [ffv1]              # already in the archive format; moved as they are
 
   video:
     ffv1: {}                      # has no options, and pixelFormat is not allowed:

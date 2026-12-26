@@ -12,8 +12,7 @@ metadata:
 spec:
   container: mp4                  # plays on more old devices than mkv, but stores less
   skip:
-    codecs: [h264]
-    maxSize: 500Mi
+    - { codecs: [h264], maxSize: 500Mi }
 
   video:
     pixelFormat: yuv420p          # 8-bit; almost no device plays H.264 with 10 bits

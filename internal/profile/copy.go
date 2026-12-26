@@ -16,7 +16,7 @@ func validateCopy(s *v1alpha1.TranscodeProfileSpec, bad func(string, ...any)) {
 		{"video.deinterlace", v.Deinterlace != nil},
 		{"verify.vmaf", s.Verify.VMAF != nil},
 		{"verify.minSavingPercent", s.Verify.MinSavingPercent != 0},
-		{"skip", s.Skip != nil},
+		{"skip", len(s.Skip) > 0},
 	} {
 		if field.set {
 			bad("spec.%s: %s", field.name, why)

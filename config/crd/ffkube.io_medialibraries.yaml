@@ -67,6 +67,19 @@ spec:
               MediaLibrarySpec paths are relative to the media share. The four folders
               must not overlap.
             properties:
+              exclude:
+                description: |-
+                  Exclude ignores files and folders below the input folder. They stay where
+                  they are. A pattern without a slash is a name anywhere, such as "*-sample.*" or
+                  "Extras". One with a slash is a path from the input folder, where ** stands
+                  for any number of folders. Upper and lower case are the same.
+                items:
+                  maxLength: 256
+                  pattern: ^[^/]+(/[^/]+)*$
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: atomic
               extensions:
                 description: Extensions to pick up, without a dot and in any case.
                 items:
@@ -76,6 +89,20 @@ spec:
               inputPath:
                 minLength: 1
                 type: string
+              minAge:
+                description: |-
+                  MinAge ignores files until their modification time is this long ago. Many
+                  programs keep the old time when they copy or download, and such a file is
+                  not held back. There is no unit for days: 7 days are 168h.
+                pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+                type: string
+              minSize:
+                anyOf:
+                - type: integer
+                - type: string
+                description: MinSize ignores files that are smaller, such as samples.
+                pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                x-kubernetes-int-or-string: true
               mode:
                 default: Convert
                 description: |-

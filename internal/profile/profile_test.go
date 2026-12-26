@@ -46,6 +46,17 @@ func TestExamplesHaveEveryOption(t *testing.T) {
 	all.Video.Copy, all.Video.FFV1 = &v1alpha1.CopySpec{}, &v1alpha1.FFV1Spec{}
 	prores := spec("example-prores")
 	all.Video.ProRes, all.Resources.Scratch = prores.Video.ProRes, prores.Resources.Scratch
+	// The options of a skip rule are spread over several, because together they would
+	// hardly match any file.
+	var rule v1alpha1.SkipRule
+	for _, r := range all.Skip {
+		for i, v := range reflect.ValueOf(r).Fields() {
+			if !v.IsZero() {
+				reflect.ValueOf(&rule).Elem().FieldByIndex(i.Index).Set(v)
+			}
+		}
+	}
+	all.Skip = []v1alpha1.SkipRule{rule}
 	for _, field := range unset(reflect.ValueOf(all), "spec") {
 		t.Errorf("%s is not in the examples", field)
 	}

@@ -18,7 +18,7 @@ type TranscodeProfile struct {
 	Spec TranscodeProfileSpec `json:"spec"`
 }
 
-// +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.skip)",message="skip has no use with video.copy, which never encodes the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.skip) || size(self.skip) == 0",message="skip has no use with video.copy, which never encodes the video"
 // +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf) && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent == 0))",message="verify.vmaf and verify.minSavingPercent have no use with video.copy, which never encodes the video"
 // +kubebuilder:validation:XValidation:rule="!has(self.video.ffv1) || self.container == 'mkv'",message="video.ffv1 needs container mkv"
 // +kubebuilder:validation:XValidation:rule="!has(self.video.ffv1) || !has(self.verify) || !has(self.verify.vmaf)",message="verify.vmaf has no use with video.ffv1, which is lossless"
@@ -32,8 +32,11 @@ type TranscodeProfileSpec struct {
 	// subtitles, and not every kind of audio. mov is for editing programs, and has
 	// the same limits, but stores uncompressed audio.
 	Container Container `json:"container"`
-	// Skip selects files that are moved to the output unchanged.
-	Skip *SkipRule `json:"skip,omitempty"`
+	// Skip selects files that are moved to the output unchanged. One matching rule
+	// is enough.
+	// +kubebuilder:validation:MaxItems=10
+	// +listType=atomic
+	Skip []SkipRule `json:"skip,omitempty"`
 
 	Video       VideoSpec        `json:"video"`
 	Audio       AudioSpec        `json:"audio,omitempty"`
@@ -80,13 +83,91 @@ const (
 	ContainerMOV Container = "mov"
 )
 
-// SkipRule matches when the video codec is listed and the file is smaller
-// than MaxSize.
+// SkipRule matches a file if everything that is set in it is true. A fact that the
+// file does not tell, such as its duration, never matches.
+// +kubebuilder:validation:MinProperties=1
+// +kubebuilder:validation:XValidation:rule="!has(self.minWidth) || !has(self.maxWidth) || self.minWidth <= self.maxWidth",message="minWidth must not be higher than maxWidth"
+// +kubebuilder:validation:XValidation:rule="!has(self.maxSize) || sign(quantity(string(self.maxSize))) > 0",message="maxSize must be more than 0"
+// +kubebuilder:validation:XValidation:rule="!has(self.maxDuration) || duration(self.maxDuration) > duration('0s')",message="maxDuration must be more than 0"
 type SkipRule struct {
+	// Codecs of the video, by the names of ffprobe, such as hevc, av1 or h264.
 	// +kubebuilder:validation:MinItems=1
-	Codecs  []string          `json:"codecs"`
-	MaxSize resource.Quantity `json:"maxSize"`
+	// +kubebuilder:validation:MaxItems=32
+	// +listType=atomic
+	Codecs []string `json:"codecs,omitempty"`
+	// MaxSize matches files that are smaller than this.
+	MaxSize *resource.Quantity `json:"maxSize,omitempty"`
+	// MaxBitrate matches files with at most this many bits per second, such as
+	// 4M or 1500k. It is the size of the whole file by its duration, so it
+	// includes the audio.
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]{0,6}[kM]$`
+	MaxBitrate string `json:"maxBitrate,omitempty"`
+	// MinWidth matches videos that are at least this many pixels wide.
+	// +kubebuilder:validation:Minimum=1
+	MinWidth int32 `json:"minWidth,omitempty"`
+	// MaxWidth matches videos that are at most this many pixels wide.
+	// +kubebuilder:validation:Minimum=1
+	MaxWidth int32 `json:"maxWidth,omitempty"`
+	// MaxDuration matches files that are at most this long.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern=`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`
+	MaxDuration *metav1.Duration `json:"maxDuration,omitempty"`
+	// PixelFormats of the video, by the names of ffprobe. yuv420p has 8 bits,
+	// yuv420p10le has 10.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	// +listType=atomic
+	PixelFormats []string `json:"pixelFormats,omitempty"`
+	// Containers that the file may have now. A WebM file is not mkv.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=3
+	// +listType=atomic
+	Containers []Container `json:"containers,omitempty"`
+	// HDR matches videos with one of these kinds of high dynamic range.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=4
+	// +listType=atomic
+	HDR []HDRFormat `json:"hdr,omitempty"`
+	// AudioCodecs matches if every audio track has one of these, by the names of
+	// ffprobe. There are two more names: pcm is every kind of PCM, and dts-hd is
+	// DTS-HD MA, which dts does not include. A file without audio matches.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	// +listType=atomic
+	AudioCodecs []string `json:"audioCodecs,omitempty"`
+	// Audio matches if at least one track has one of these. They lose their height
+	// information in every conversion.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=2
+	// +listType=atomic
+	Audio []SpatialAudio `json:"audio,omitempty"`
+	// Interlaced matches interlaced videos, or with false only the others. Warning:
+	// labels in files are often wrong, so the converter has to decode about 400
+	// frames of each file to check this. That takes some seconds per file, but only
+	// if the rest of the rule matches.
+	Interlaced *bool `json:"interlaced,omitempty"`
 }
+
+// HDRFormat is a kind of high dynamic range.
+// +kubebuilder:validation:Enum=HDR10;HDR10Plus;HLG;DolbyVision
+type HDRFormat string
+
+const (
+	HDRFormatHDR10       HDRFormat = "HDR10"
+	HDRFormatHDR10Plus   HDRFormat = "HDR10Plus"
+	HDRFormatHLG         HDRFormat = "HLG"
+	HDRFormatDolbyVision HDRFormat = "DolbyVision"
+)
+
+// SpatialAudio is a kind of audio with height information.
+// +kubebuilder:validation:Enum=Atmos;DTSX
+type SpatialAudio string
+
+const (
+	SpatialAtmos SpatialAudio = "Atmos"
+	SpatialDTSX  SpatialAudio = "DTSX"
+)
 
 // VideoSpec has settings for every encoder, and one block for the encoder
 // itself. Options that only one encoder knows, and numbers that mean something

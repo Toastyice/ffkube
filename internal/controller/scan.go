@@ -29,10 +29,37 @@ func (f foundFile) name(library string) string {
 	return library + "-" + hex.EncodeToString(sum[:8])
 }
 
+// scanned is what a scan found, and how much it left out and why.
+type scanned struct {
+	files []foundFile
+	// excluded counts a folder as one, because nothing looks inside.
+	excluded, small, young, badName int
+}
+
+// message lists what was left out, so that nobody has to guess where a file is.
+func (s *scanned) message() string {
+	var out strings.Builder
+	for _, m := range []struct {
+		n    int
+		text string
+	}{
+		{s.excluded, "files or folders excluded"},
+		{s.small, "files smaller than minSize"},
+		{s.young, "files not as old as minAge yet"},
+		{s.badName, "files ignored because their names are not valid UTF-8"},
+	} {
+		if m.n > 0 {
+			fmt.Fprintf(&out, "; %d %s", m.n, m.text)
+		}
+	}
+	return out.String()
+}
+
 // scan lists candidate files. Hidden files and folders are skipped, since
 // download tools use them for unfinished data.
-func scan(ctx context.Context, root string, extensions []string) (found []foundFile, skipped int, err error) {
-	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+func scan(ctx context.Context, root string, spec *v1alpha1.MediaLibrarySpec, exclude excluder, now time.Time) (*scanned, error) {
+	var s scanned
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -48,7 +75,22 @@ func scan(ctx context.Context, root string, extensions []string) (found []foundF
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || !hasExtension(d.Name(), extensions) {
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if p != root && exclude.matches(rel) {
+				s.excluded++
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !hasExtension(d.Name(), spec.Extensions) {
+			return nil
+		}
+		if exclude.matches(rel) {
+			s.excluded++
 			return nil
 		}
 		info, err := d.Info()
@@ -57,20 +99,22 @@ func scan(ctx context.Context, root string, extensions []string) (found []foundF
 		} else if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
 		if !utf8.ValidString(rel) {
-			skipped++ // cannot be stored in the Kubernetes API
+			s.badName++ // cannot be stored in the Kubernetes API
 			return nil
 		}
-		if info.Size() > 0 {
-			found = append(found, foundFile{Source: rel, Size: info.Size(), ModTime: info.ModTime()})
+		switch {
+		case info.Size() == 0:
+		case spec.MinSize != nil && info.Size() < spec.MinSize.Value():
+			s.small++
+		case spec.MinAge != nil && now.Sub(info.ModTime()) < spec.MinAge.Duration:
+			s.young++
+		default:
+			s.files = append(s.files, foundFile{Source: rel, Size: info.Size(), ModTime: info.ModTime()})
 		}
 		return nil
 	})
-	return found, skipped, err
+	return &s, err
 }
 
 func hasExtension(name string, extensions []string) bool {
