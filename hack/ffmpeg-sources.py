@@ -13,6 +13,7 @@ anything that this script does not know ends it with an error. Needs git and Doc
 
 import concurrent.futures
 import hashlib
+import http.client
 import json
 import os
 import pathlib
@@ -65,8 +66,10 @@ def download(url, path, algorithm=None, want=None):
             request = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(request, timeout=60) as r, open(path, "wb") as f:
                 shutil.copyfileobj(r, f)
+                if r.length:  # Python ends without an error if the connection was cut
+                    raise OSError(f"{r.length} bytes are missing")
             break
-        except OSError as e:  # also HTTP errors
+        except (OSError, http.client.HTTPException) as e:  # also answers such as 503
             if attempt == 4:
                 sys.exit(f"{url}: {e}")
             time.sleep(3 * 2**attempt)
