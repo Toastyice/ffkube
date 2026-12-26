@@ -56,7 +56,7 @@ func (f Folders) check(source string) error {
 		if !st.IsDir() {
 			return fmt.Errorf("the %s folder is not a directory", p.name)
 		}
-		dev := uint64(st.Sys().(*syscall.Stat_t).Dev)
+		dev := st.Sys().(*syscall.Stat_t).Dev
 		if i == 0 {
 			device = dev
 		} else if dev != device {

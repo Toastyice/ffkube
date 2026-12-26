@@ -23,6 +23,10 @@ jobs:
         with: { go-version-file: go.mod }
       - run: test -z "$(gofmt -l api cmd internal | tee /dev/stderr)"
       - run: go vet ./...
+      # Finds likely mistakes that the compiler accepts, with .golangci.yml. The version
+      # is fixed, because a new one brings new findings.
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with: { version: v2.16.0 }
       - run: go mod tidy -diff
       # The generated files must match the Go types.
       - run: make generate && git diff --exit-code
@@ -31,7 +35,8 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
         continue-on-error: true
 
-  # Rules, conversion and file handling, with real ffmpeg runs.
+  # Rules, conversion and file handling, with real ffmpeg runs. Here and below, -race
+  # also finds goroutines that use the same data without protection.
   converter:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -45,7 +50,7 @@ jobs:
           path: ${{ env.K8S_DIR }}
           key: ffmpeg-${{ hashFiles('Dockerfile', 'Makefile') }}
       - run: make ffmpeg # the one from the Dockerfile
-      - run: PATH="$(make -s print-ffmpeg):$PATH" go test -parallel 4 ./cmd/... ./internal/convert ./internal/media ./internal/plan ./internal/profile
+      - run: PATH="$(make -s print-ffmpeg):$PATH" go test -race -parallel 4 ./cmd/... ./internal/convert ./internal/media ./internal/plan ./internal/profile
 
   # The operator against a real API server, scheduler and Job controller, and the chart.
   operator:
@@ -61,7 +66,7 @@ jobs:
           path: ${{ env.K8S_DIR }}
           key: k8s-${{ hashFiles('Makefile') }}
       - run: make test-tools
-      - run: KUBEBUILDER_ASSETS="$(make -s print-assets)" HELM="$(make -s print-helm)" go test ./internal/controller
+      - run: KUBEBUILDER_ASSETS="$(make -s print-assets)" HELM="$(make -s print-helm)" go test -race -parallel 2 ./internal/controller
 
   images:
     runs-on: ubuntu-24.04

@@ -21,7 +21,7 @@ const (
 )
 
 // errRefused marks an error that isRefusal has judged.
-var errRefused = errors.New("Kubernetes refuses the Job")
+var errRefused = errors.New("refused by Kubernetes")
 
 // refusals are the files whose Job Kubernetes refused. The queue notes them, and the
 // TranscodeReconciler shows the reason. After a restart the queue finds out again.

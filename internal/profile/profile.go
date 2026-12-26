@@ -82,6 +82,8 @@ func setDefaults(s *v1alpha1.TranscodeProfileSpec) {
 
 // validate repeats the rules of the CRD, because the converter also reads
 // profiles without an API server.
+//
+//nolint:gocognit // a flat list of independent checks
 func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
