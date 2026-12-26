@@ -27,6 +27,8 @@ without the `v`, the version of the Helm chart.
   what had happened. The exit code of `ffkube-converter` for wrong usage is now 64 instead of 2
 - Fixed: `kubectl apply` accepted `maxDurationDrift: 0s`, which then stopped the library. In a local
   profile file, an empty list in `skip`, such as `codecs: []`, skipped every file and is now refused
+- Fixed: with very long paths, the result of a good conversion could not be read, and the statistics missed it.
+  Now the paths that do not fit are left out, and only the log has them
 - Fixed: if the share was full, the unfinished copy stayed in the staging folder and kept it full
 - A share that does not answer is now noticed after one to two minutes. The library is not `Ready`, with the
   reason `ShareNotAnswering`, and running conversions say that they wait. Before, all libraries

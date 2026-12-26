@@ -16,6 +16,9 @@ func TestReportAlwaysFits(t *testing.T) {
 		{Error: long, Permanent: true},
 		{Result: &Result{Output: "a", Warnings: slices.Repeat([]string{long[:900]}, 20), Dropped: []string{long}}},
 		{Preview: &Preview{Reason: long, Dropped: slices.Repeat([]string{long[:300]}, 40), Warnings: []string{long}}},
+		// Linux allows paths of 4096 bytes.
+		{Result: &Result{Action: "converted", OutputBytes: 7, Source: long[:4000], Output: long[:4000], Trash: long[:4000]}},
+		{Preview: &Preview{Action: PreviewConvert, Output: long[:4000]}},
 	} {
 		data, err := r.encode()
 		if err != nil || len(data) > maxReport {
@@ -25,6 +28,22 @@ func TestReportAlwaysFits(t *testing.T) {
 		if err := json.Unmarshal(data, &back); err != nil || back.Permanent != r.Permanent {
 			t.Error(err)
 		}
+		if r.Result != nil && (back.Result == nil || back.Result.Action != r.Result.Action || back.Result.OutputBytes != r.Result.OutputBytes) {
+			t.Errorf("the result is lost: %s", data)
+		}
+		if r.Preview != nil && (back.Preview == nil || back.Preview.Action != r.Preview.Action) {
+			t.Errorf("the preview is lost: %s", data)
+		}
+	}
+}
+
+// The operator knows the source, but not where the result and the original are.
+func TestLongReportKeepsPaths(t *testing.T) {
+	path := strings.Repeat("x", 1400)
+	data, err := Report{Result: &Result{Source: path, Output: path, Trash: path}}.encode()
+	var back Report
+	if err != nil || json.Unmarshal(data, &back) != nil || back.Result.Output != path || back.Result.Trash != path {
+		t.Errorf("%v: %s", err, data)
 	}
 }
 

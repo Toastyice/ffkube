@@ -50,14 +50,24 @@ func (r Report) encode() ([]byte, error) {
 		if err != nil || len(data) <= maxReport {
 			return data, err
 		}
-		if r.Result != nil && len(r.Result.Warnings) > 0 {
+		// Paths are left out as a whole, because half of one would mislead. The log has
+		// all of them.
+		if r.Result != nil && r.Result.Source != "" {
+			r.Result.Source = "" // the operator knows it
+		} else if r.Result != nil && len(r.Result.Warnings) > 0 {
 			r.Result.Warnings = r.Result.Warnings[:len(r.Result.Warnings)-1]
+		} else if r.Result != nil && r.Result.Trash != "" {
+			r.Result.Trash = ""
+		} else if r.Result != nil && r.Result.Output != "" {
+			r.Result.Output = ""
 		} else if p := r.Preview; p != nil && len(p.Dropped) > 0 {
 			p.Dropped = p.Dropped[:len(p.Dropped)-1]
 		} else if p != nil && len(p.Warnings) > 0 {
 			p.Warnings = p.Warnings[:len(p.Warnings)-1]
 		} else if p != nil && len(p.Reason) > 0 {
 			p.Reason = p.Reason[:len(p.Reason)/2]
+		} else if p != nil && p.Output != "" {
+			p.Output = ""
 		} else if len(r.Error) > 0 {
 			r.Error = r.Error[:len(r.Error)/2]
 		} else {
