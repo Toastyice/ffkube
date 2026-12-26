@@ -119,6 +119,9 @@ The original moves to `trash.path` once the result has passed all checks. Files 
 deleted for good after 7 days** unless you choose another time, such as `retention: 720h`. There is
 no unit for days. The space of a conversion is only free after that.
 
+**Use the trash and staging folders for nothing else.** Everything below a folder in the trash that is
+named like a day, such as `2026-12-26`, is deleted when that day is old enough, no matter who put it there.
+
 To get an original back, move it from the trash to any folder outside of the library. In
 the input folder it would be converted again.
 
