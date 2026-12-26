@@ -29,6 +29,12 @@ before a push to see the same findings.
 A mistake here can cost someone their originals. So every fix comes with a test that fails
 without it.
 
+## Claude Code
+
+`.claude/skills/` has the rules of this project for [Claude Code](https://code.claude.com/docs/en/skills), which
+wrote most of it: how the Go code, the Kubernetes side and the tests are done, and why. They are
+worth reading without it too. A change that makes one of them wrong also corrects it.
+
 ## Layout
 
 | Path | Content |
