@@ -24,6 +24,7 @@ func sourceHash(out string) string { return filepath.Join(filepath.Dir(out), "so
 func sourceError(err error) error {
 	const advice = "video.copy keeps such a video as it is"
 	switch {
+	case strings.Contains(err.Error(), unread): // perhaps only the share had a problem
 	case errors.Is(err, errComplaint):
 		// ffmpeg has repaired the pictures. The result would have the repairs instead of
 		// the original data, and nothing would show where.

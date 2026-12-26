@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -189,6 +190,20 @@ func (c *Converter) inspect(ctx context.Context, req Request) (os.FileInfo, *med
 	return before, info, pl, mustNotExist(filepath.Join(req.Folders.Output, OutputName(req.Source, pl)))
 }
 
+// lookTwice repeats look if it finds the source damaged. ffprobe ends normally after a
+// read error, so a NAS that restarts looks like a file that was cut off.
+func (c *Converter) lookTwice(ctx context.Context, src string, look func() error) error {
+	err := look()
+	if !errors.Is(err, ErrBadInput) && !errors.Is(err, media.ErrUnreadable) {
+		return err
+	}
+	c.Log.Info("the source seems to be damaged, reading it again", "error", err)
+	if err := readAll(ctx, src); err != nil {
+		return fmt.Errorf("read the source: %w", err)
+	}
+	return look()
+}
+
 func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	began := time.Now()
 	if err := req.Folders.check(req.Source); err != nil {
@@ -213,7 +228,20 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 		c.Log.Info("a newer version of the source exists, converting it")
 	}
 
-	before, info, pl, err := c.inspect(ctx, req)
+	var before os.FileInfo
+	var info *media.Info
+	var pl *plan.Plan
+	var tracks media.Tracks
+	err = c.lookTwice(ctx, src, func() (err error) {
+		if before, info, pl, err = c.inspect(ctx, req); err != nil {
+			return err
+		}
+		c.Log.Info("checking source", "file", req.Source, "bytes", before.Size())
+		if tracks, err = c.prober().ScanPackets(ctx, src); err != nil {
+			return err
+		}
+		return checkComplete(info, tracks, req.Profile.Spec.Verify.MaxDurationDrift.Duration)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -222,15 +250,6 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 		Output: OutputName(req.Source, pl), KeepOriginal: req.KeepOriginal,
 		Dropped: pl.Dropped, Warnings: pl.Warning,
 		SourceVideo: describeVideo(info), OutputVideo: describeVideo(info),
-	}
-	c.Log.Info("checking source", "file", req.Source, "bytes", before.Size())
-	tracks, err := c.prober().ScanPackets(ctx, src)
-	if err != nil {
-		return nil, err
-	}
-	drift := req.Profile.Spec.Verify.MaxDurationDrift.Duration
-	if err := checkComplete(info, tracks, drift); err != nil {
-		return nil, err
 	}
 	if !pl.Move && pl.Video().Copied() {
 		if err := checkCopyable(pl, tracks); err != nil {
@@ -356,7 +375,14 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 }
 
 func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src media.Tracks, pl *plan.Plan,
-	spec *v1alpha1.TranscodeProfileSpec, out string, st *state) (media.Tracks, error) {
+	spec *v1alpha1.TranscodeProfileSpec, out string, st *state) (_ media.Tracks, err error) {
+	var warnings []string
+	defer func() {
+		// The source could be read before, so another try can help.
+		if errors.Is(err, ErrVerify) && slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, unread) }) {
+			err = fmt.Errorf("the source could not be read to the end: %s", err.Error()) // no longer permanent
+		}
+	}()
 	video := pl.Video()
 	began := time.Now()
 	track := src[video.Source.Index]
@@ -373,7 +399,7 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	case pl.Lossless:
 		args = append(args, pl.SourceHashArgs(sourceHash(out))...)
 	}
-	warnings, err := c.runFFmpeg(ctx, stage, args, track, room)
+	warnings, err = c.runFFmpeg(ctx, stage, args, track, room)
 	if err != nil {
 		return nil, sourceError(err)
 	}

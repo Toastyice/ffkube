@@ -36,6 +36,7 @@ type LibraryReconciler struct {
 
 	// Only touched by the single worker of this controller.
 	files map[types.NamespacedName]settler
+	share shareScan
 }
 
 func (r *LibraryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -105,8 +106,13 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if err != nil {
 		return "InvalidExclude", err.Error(), nil
 	}
-	found, err := scan(ctx, filepath.Join(r.Options.MediaRoot, lib.Spec.InputPath), &lib.Spec, exclude, time.Now())
-	if err != nil {
+	root, spec := filepath.Join(r.Options.MediaRoot, lib.Spec.InputPath), lib.Spec.DeepCopy() // a stuck scan may outlive lib
+	found, err := r.share.run(ctx, func(ctx context.Context, step func()) (*scanned, error) {
+		return scan(ctx, root, spec, exclude, time.Now(), step)
+	})
+	if errors.Is(err, errShareSilent) {
+		return "ShareNotAnswering", err.Error(), nil
+	} else if err != nil {
 		if ctx.Err() != nil {
 			return "", "", ctx.Err()
 		}

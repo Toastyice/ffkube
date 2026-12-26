@@ -3,8 +3,10 @@ package convert
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 
+	"github.com/Toastyice/ffkube/internal/media"
 	"github.com/Toastyice/ffkube/internal/plan"
 )
 
@@ -32,7 +34,12 @@ type Preview struct {
 // copied into MP4 or MOV is read completely, see plan.NeedsParameterSets. A file that can
 // never be converted is a result here; an error means that it may be retried.
 func (c *Converter) Preview(ctx context.Context, req Request) (*Preview, error) {
-	_, info, pl, err := c.inspect(ctx, req)
+	var info *media.Info
+	var pl *plan.Plan
+	err := c.lookTwice(ctx, filepath.Join(req.Folders.Input, req.Source), func() (err error) {
+		_, info, pl, err = c.inspect(ctx, req)
+		return err
+	})
 	if err != nil && !Permanent(err) {
 		return nil, err
 	}

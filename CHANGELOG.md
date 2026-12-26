@@ -11,6 +11,12 @@ without the `v`, the version of the Helm chart.
 - Fixed: if Kubernetes refused the Job of one file, for example because of a policy or a quota, the
   whole queue stopped and only the log said why. Now the next file starts, and the message
   of the refused one shows the reason. It is tried again after 5 minutes
+- Fixed: if the NAS restarted while a file was read, a healthy file could count as damaged or
+  as wrongly converted, and was not tried again. The original was never touched
+- Fixed: if the share was full, the unfinished copy stayed in the staging folder and kept it full
+- A share that does not answer is now noticed after one to two minutes. The library is not `Ready`, with the
+  reason `ShareNotAnswering`, and running conversions say that they wait. Before, all libraries
+  silently stopped looking for files
 
 ## 0.1.0-rc.3
 

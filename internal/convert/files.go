@@ -173,7 +173,14 @@ func (j *job) stateFile() string { return filepath.Join(j.dir, "state.json") }
 
 // stage copies the verified file to the share and records the state. Without
 // a state file, whatever is in the staging folder is an unfinished copy.
-func (j *job) stage(ctx context.Context, encoded string, st *state, mode fs.FileMode) error {
+func (j *job) stage(ctx context.Context, encoded string, st *state, mode fs.FileMode) (err error) {
+	defer func() {
+		// The original is still in its place, so nothing is lost. A share that is full
+		// would otherwise stay full because of this copy.
+		if err != nil {
+			err = errors.Join(err, os.RemoveAll(j.dir))
+		}
+	}()
 	if err := os.RemoveAll(j.dir); err != nil {
 		return err
 	}

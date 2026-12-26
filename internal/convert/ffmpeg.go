@@ -57,6 +57,10 @@ func isHarmless(line string) bool {
 // ffmpeg prints this instead of the same line again.
 var repeated = regexp.MustCompile(`^Last message repeated \d+ times$`)
 
+// unread is what ffmpeg prints if it cannot read the source to the end, for example because
+// the NAS restarts. It still ends normally, with a result that is too short.
+const unread = "Error during demuxing"
+
 // address is different in every run and says nothing: "[in#0 @ 0x7f3a]".
 var address = regexp.MustCompile(` @ 0x[0-9a-f]+`)
 
@@ -68,6 +72,8 @@ func addWarning(warnings []string, line string) []string {
 	}
 	const more = "ffmpeg printed more messages, see the log"
 	switch {
+	case strings.Contains(line, unread) && !slices.Contains(warnings, line):
+		return append(warnings, line) // always, because it decides about another try
 	case slices.Contains(warnings, line) || len(warnings) > maxWarnings:
 		return warnings
 	case len(warnings) == maxWarnings:
@@ -141,7 +147,7 @@ func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, 
 			if line == "" || ignored {
 				continue
 			}
-			if serious && complaint == "" {
+			if serious && (complaint == "" || strings.Contains(line, unread)) {
 				complaint = address.ReplaceAllString(line, "")
 			}
 			if messages++; messages <= maxLoggedMessages {

@@ -43,7 +43,7 @@ func TestScan(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, "empty.mkv"), nil, 0o644)
 	_ = os.Symlink(filepath.Join(root, "a.mkv"), filepath.Join(root, "link.mkv"))
 	spec := &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv", ".mp4"}}
-	found, err := scan(context.Background(), root, spec, nil, time.Now())
+	found, err := scan(context.Background(), root, spec, nil, time.Now(), func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestScan(t *testing.T) {
 	if found.badName != 1 || !slices.Equal(names, []string{"S 1/b.MP4", "a.mkv"}) {
 		t.Errorf("%q bad names=%d", names, found.badName)
 	}
-	if _, err := scan(context.Background(), root+"/missing", spec, nil, time.Now()); err == nil {
+	if _, err := scan(context.Background(), root+"/missing", spec, nil, time.Now(), func() {}); err == nil {
 		t.Error("a missing folder must be reported")
 	}
 }
@@ -93,7 +93,7 @@ func TestScanLeavesOut(t *testing.T) {
 	}
 	least := resource.MustParse("100")
 	spec := &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv"}, MinSize: &least, MinAge: &metav1.Duration{Duration: 24 * time.Hour}}
-	s, err := scan(t.Context(), root, spec, exclude, now)
+	s, err := scan(t.Context(), root, spec, exclude, now, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestScanLeavesOut(t *testing.T) {
 	if want := "; 2 files or folders excluded; 1 files smaller than minSize; 2 files not as old as minAge yet"; s.message() != want {
 		t.Errorf("got %q, want %q", s.message(), want)
 	}
-	s, err = scan(t.Context(), root, &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv"}}, nil, now)
+	s, err = scan(t.Context(), root, &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv"}}, nil, now, func() {})
 	if err != nil || len(s.files) != 8 || s.message() != "" {
 		t.Errorf("without filters: %q %q %v", names(s), s.message(), err)
 	}

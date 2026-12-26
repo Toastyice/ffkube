@@ -83,6 +83,8 @@ type Progress struct {
 	FPS              float64 `json:"fps,omitempty"`
 	Speed            float64 `json:"speed,omitempty"`
 	RemainingSeconds int64   `json:"remainingSeconds,omitempty"`
+	// ShareSilent means that the conversion waits for the media share.
+	ShareSilent bool `json:"shareSilent,omitempty"`
 }
 
 const (

@@ -117,6 +117,18 @@ Old days are removed after a successful conversion.
 Files such as `ep.avi` and `ep.mp4` would both become `ep.mkv`. Only one of them is converted
 at a time. The other waits, and is then refused before encoding, because the name is taken.
 
+## When the share has a problem
+
+With the mount option `hard`, a call to a NAS that is gone never returns. This protects files, and
+a conversion goes on by itself when the NAS is back. Nothing can end such a call, so the operator
+scans in the background. If a scan finds nothing new for a minute, all libraries report
+`ShareNotAnswering` until it has ended. The converter asks the share every 30 seconds, and
+the Transcode says so if there is no answer for a minute.
+
+After a read error, `ffprobe` and `ffmpeg` end with exit code 0, as if the file was shorter. So a source
+that looks damaged is read a second time before it is refused, and a result that is too
+short because of a read error is tried again.
+
 ## Rules worth knowing
 
 | Situation | What happens |

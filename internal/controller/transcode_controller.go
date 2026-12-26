@@ -266,6 +266,9 @@ func (r *TranscodeReconciler) follow(ctx context.Context, t *v1alpha1.Transcode,
 	}
 	if p, err := r.progress(ctx, pod); err == nil {
 		st.TranscodeProgress = shownProgress(p)
+		if p.ShareSilent {
+			st.Message = "waits, because the media share does not answer"
+		}
 	}
 	return nil
 }

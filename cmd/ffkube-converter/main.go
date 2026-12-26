@@ -105,6 +105,9 @@ func run(args []string) int {
 		if err := status.serve(*progress); err != nil {
 			return finish(err)
 		}
+		if *input != "" {
+			go status.share.Watch(ctx, *input) // until the program ends
+		}
 	}
 
 	source := fs.Arg(0)

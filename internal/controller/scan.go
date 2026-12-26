@@ -56,13 +56,14 @@ func (s *scanned) message() string {
 }
 
 // scan lists candidate files. Hidden files and folders are skipped, since
-// download tools use them for unfinished data.
-func scan(ctx context.Context, root string, spec *v1alpha1.MediaLibrarySpec, exclude excluder, now time.Time) (*scanned, error) {
+// download tools use them for unfinished data. It calls step for every entry.
+func scan(ctx context.Context, root string, spec *v1alpha1.MediaLibrarySpec, exclude excluder, now time.Time, step func()) (*scanned, error) {
 	var s scanned
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		step()
 		if err != nil {
 			if p != root && isNotExist(err) {
 				return nil // vanished while scanning
