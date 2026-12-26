@@ -46,3 +46,7 @@ without it.
 A Git tag such as `v0.1.0` builds both images and the chart and publishes them on
 `ghcr.io`. Before that, move the entries of `CHANGELOG.md` from "Unreleased" to a section
 with the version, such as `## 0.1.0`; it becomes the text of the release.
+
+A release also has the complete source code of the ffmpeg in the converter image, because the
+GPL asks for it. `make ffmpeg-sources` collects it: about 700 MB, with every checksum compared. CI does
+this after a change of the ffmpeg version, so a source that has disappeared is noticed then.

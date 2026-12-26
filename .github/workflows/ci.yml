@@ -82,3 +82,20 @@ jobs:
       - run: docker run --rm --entrypoint ffmpeg ffkube/converter:dev -version
       # The programs also start; --help needs neither a cluster nor a file.
       - run: docker run --rm ffkube/converter:dev --help && docker run --rm ffkube/operator:dev --help
+
+  # Every release has the source code of ffmpeg, because of its license. This finds out
+  # early if a part of it is no longer there. It only runs after a change.
+  ffmpeg-sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sources
+        with:
+          path: .cache/sources
+          key: ffmpeg-sources-${{ hashFiles('Dockerfile', 'hack/ffmpeg-sources.py') }}
+      - if: steps.sources.outputs.cache-hit != 'true'
+        run: make ffmpeg-sources
+        env: { GH_TOKEN: "${{ github.token }}" }

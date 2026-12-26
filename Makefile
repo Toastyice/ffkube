@@ -10,7 +10,7 @@ FFMPEG_DIR   := $(K8S_DIR)/$(subst :,-,$(notdir $(firstword $(subst @, ,$(FFMPEG
 HELM_VERSION ?= 4.3.3
 HELM         := $(K8S_DIR)/helm-$(HELM_VERSION)/helm
 
-.PHONY: build images generate test test-tools print-assets print-ffmpeg print-helm ffmpeg
+.PHONY: build images generate test test-tools print-assets print-ffmpeg print-helm ffmpeg ffmpeg-sources
 build:
 	go build -o bin/ ./cmd/...
 
@@ -52,6 +52,11 @@ $(FFMPEG_DIR)/ffmpeg:
 
 print-ffmpeg:
 	@echo $(FFMPEG_DIR)
+
+# All source code of the ffmpeg in the converter image, for a release. Needs Docker.
+SOURCES_DIR ?= .cache/sources
+ffmpeg-sources:
+	python3 hack/ffmpeg-sources.py $(SOURCES_DIR)
 
 images:
 	docker build --target operator -t ffkube/operator:dev .

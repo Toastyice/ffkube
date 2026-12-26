@@ -5,7 +5,10 @@ License: GNU General Public License, version 3 or later, because this build
 includes x264, x265 and other GPL libraries. The text is in
 /usr/share/common-licenses/GPL-3.
 
-Source: the binaries are copied unchanged from the image mwader/static-ffmpeg,
+Source: every release of ffkube after 0.1.0-rc.3 has an archive with the complete
+source code, ffmpeg-VERSION-sources.tar, at https://github.com/Toastyice/ffkube/releases.
+
+Origin: the binaries are copied unchanged from the image mwader/static-ffmpeg,
 under the tag that the Dockerfile of ffkube names. versions.json in this folder
 lists the version of ffmpeg and of every library in it. For the same tag, the
 Dockerfile at https://github.com/wader/static-ffmpeg has the address and
