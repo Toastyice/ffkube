@@ -127,7 +127,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 					OnExitCodes: &batchv1.PodFailurePolicyOnExitCodesRequirement{
 						ContainerName: ptr.To(containerName),
 						Operator:      batchv1.PodFailurePolicyOnExitCodesOpIn,
-						Values:        []int32{convert.ExitUsage, convert.ExitPermanent},
+						Values:        []int32{convert.ExitPermanent, convert.ExitUsage}, // Kubernetes wants them in order
 					},
 				},
 				{ // a drained node says nothing about the file

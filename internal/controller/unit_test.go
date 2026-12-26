@@ -621,9 +621,18 @@ func TestDescribeSuccess(t *testing.T) {
 }
 
 func TestReportOfKilledContainer(t *testing.T) {
-	pod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: containerName,
-		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}}}}}
-	if got := readReport(pod).Error; !strings.Contains(got, "OOMKilled") || !strings.Contains(got, "resources.limits.memory") {
-		t.Error(got)
+	for _, tc := range []struct {
+		reason string
+		code   int32
+		want   string
+	}{
+		{"OOMKilled", 137, "resources.limits.memory"},
+		{"Error", 2, "crashed"},
+	} {
+		pod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: containerName,
+			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: tc.reason, ExitCode: tc.code}}}}}}
+		if got := readReport(pod).Error; !strings.Contains(got, tc.reason) || !strings.Contains(got, tc.want) {
+			t.Error(got)
+		}
 	}
 }

@@ -32,8 +32,8 @@ The four folders must be on the same filesystem and must not overlap.
 
 After an interruption, run the same command again to finish the job.
 
-Exit codes: 0 done, 1 failed but may be retried, 2 wrong usage,
-10 this file cannot be converted.
+Exit codes: 0 done, 1 failed but may be retried, 2 crashed,
+10 this file cannot be converted, 64 wrong usage.
 
 Flags:
 `)

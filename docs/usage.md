@@ -210,5 +210,5 @@ Without `--keep-original`, the original moves to `.trash/<date>/`. Add
 - After an interruption, run the same command again. A finished encode is
   published without encoding again.
 
-The result is printed as JSON. Exit codes: 0 done, 1 may be retried, 2 wrong
-usage, 10 this file cannot be converted.
+The result is printed as JSON. Exit codes: 0 done, 1 may be retried, 2 crashed,
+10 this file cannot be converted, 64 wrong usage.

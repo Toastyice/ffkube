@@ -23,6 +23,8 @@ without the `v`, the version of the Helm chart.
 - Fixed: if a conversion was interrupted just before publishing, and a backup tool had added a hard link to
   the result in the staging folder, the result was deleted and reported as a success. The original
   could then be the only copy, in the trash
+- Fixed: a crash of the converter counted as wrong usage. It was not tried again, and the message did not say
+  what had happened. The exit code of `ffkube-converter` for wrong usage is now 64 instead of 2
 - Fixed: if the share was full, the unfinished copy stayed in the staging folder and kept it full
 - A share that does not answer is now noticed after one to two minutes. The library is not `Ready`, with the
   reason `ShareNotAnswering`, and running conversions say that they wait. Before, all libraries

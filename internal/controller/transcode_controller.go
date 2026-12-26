@@ -431,6 +431,8 @@ func readReport(pod *corev1.Pod) convert.Report {
 			rep.Error = fmt.Sprintf("the container ended with %s, exit code %d", c.State.Terminated.Reason, c.State.Terminated.ExitCode)
 			if c.State.Terminated.Reason == "OOMKilled" {
 				rep.Error += "; it needs a higher resources.limits.memory in the profile"
+			} else if c.State.Terminated.ExitCode == convert.ExitCrash {
+				rep.Error += "; the converter crashed, its log shows where"
 			}
 		}
 	}

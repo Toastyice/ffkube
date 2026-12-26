@@ -9,8 +9,9 @@ import (
 // The operator and ffkube-converter must agree on these.
 const (
 	ExitRetry     = 1  // may work on another try
-	ExitUsage     = 2  // wrong flags or profile
+	ExitCrash     = 2  // chosen by Go for a panic, so not used for anything else
 	ExitPermanent = 10 // this file will never work
+	ExitUsage     = 64 // wrong flags or profile
 
 	ProgressPort = 8080
 )

@@ -91,4 +91,10 @@ func converterAcceptsTheJob(t *testing.T, mode v1alpha1.LibraryMode) {
 	if !errors.As(err, &exit) || !slices.Contains(noRetry, int32(exit.ExitCode())) {
 		t.Errorf("a file that can never work must not be retried: %v, want one of %v", err, noRetry)
 	}
+	if err := exec.Command(bin, "--no-such-flag").Run(); !errors.As(err, &exit) || !slices.Contains(noRetry, int32(exit.ExitCode())) {
+		t.Errorf("wrong flags must not be retried: %v, want one of %v", err, noRetry)
+	}
+	if slices.Contains(noRetry, 2) {
+		t.Error("Go ends with 2 after a crash, which says nothing about the file")
+	}
 }
