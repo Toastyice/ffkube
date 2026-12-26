@@ -80,13 +80,17 @@ func addWarning(warnings []string, line string) []string {
 // for most damaged videos, also with -xerror.
 var errComplaint = errors.New("ffmpeg reported an error")
 
+// corrupt is only a warning for ffmpeg, but means the same as an error: the decoder has
+// repaired this picture. Often no other message says so.
+const corrupt = "corrupt decoded frame"
+
 // level is what ffmpeg writes before each message with plan.LogLevels.
 var level = regexp.MustCompile(`(^|\] )\[(warning|error|fatal|panic)\] `)
 
 // runFFmpeg returns the messages ffmpeg printed, for the status. It trusts only
 // the exit code here; "progress=end" is also printed by failed runs. It stops ffmpeg
 // when the result gets larger than room, in bytes. With plan.LogLevels among the
-// arguments, a message about an error becomes errComplaint.
+// arguments, a message about an error or a repaired picture becomes errComplaint.
 func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, video media.Track, room int64) ([]string, error) {
 	c.Log.Info("running ffmpeg", "command", ShellQuote(append([]string{c.FFmpeg}, args...)))
 	cmd := exec.CommandContext(ctx, c.FFmpeg, args...)
@@ -127,7 +131,7 @@ func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, 
 			line, serious := strings.TrimSpace(sc.Text()), false
 			if levels {
 				if m := level.FindStringSubmatch(line); m != nil {
-					line, serious = level.ReplaceAllString(line, "$1"), m[2] != "warning"
+					line, serious = level.ReplaceAllString(line, "$1"), m[2] != "warning" || strings.HasSuffix(line, corrupt)
 				}
 			}
 			repeat := repeated.MatchString(line)

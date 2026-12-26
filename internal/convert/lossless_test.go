@@ -234,6 +234,18 @@ func TestFFV1RefusesSources(t *testing.T) {
 	}
 }
 
+// It depends on the damage whether ffmpeg calls it an error or only warns.
+func TestFFV1RefusesRepairedPictures(t *testing.T) {
+	t.Parallel()
+	e := ffv1Env(t, "c.mkv", "-f", "lavfi", "-i", noisy, "-c:v", "libx264", "-preset", "ultrafast")
+	e.fakeFFmpeg(`echo "[vist#0:0/h264 @ 0x7f90594e6a00] [dec:h264 @ 0x7f90594e3200] [warning] corrupt decoded frame" >&2; exec ffmpeg "$@"`)
+	_, err := e.convert()
+	if !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "hide the damage") {
+		t.Errorf("got %v", err)
+	}
+	e.untouched()
+}
+
 // withFilter lets ffmpeg change the pictures that go to the encoder, but not those of
 // the checksum, as a fault of ffmpeg would.
 func (e *env) withFilter(filter string) {
