@@ -33,7 +33,7 @@ func (f foundFile) name(library string) string {
 type scanned struct {
 	files []foundFile
 	// excluded counts a folder as one, because nothing looks inside.
-	excluded, small, young, badName int
+	excluded, empty, small, young, badName int
 }
 
 // message lists what was left out, so that nobody has to guess where a file is.
@@ -44,6 +44,7 @@ func (s *scanned) message() string {
 		text string
 	}{
 		{s.excluded, "files or folders excluded"},
+		{s.empty, "empty files"},
 		{s.small, "files smaller than minSize"},
 		{s.young, "files not as old as minAge yet"},
 		{s.badName, "files ignored because their names are not valid UTF-8"},
@@ -106,6 +107,7 @@ func scan(ctx context.Context, root string, spec *v1alpha1.MediaLibrarySpec, exc
 		}
 		switch {
 		case info.Size() == 0:
+			s.empty++
 		case spec.MinSize != nil && info.Size() < spec.MinSize.Value():
 			s.small++
 		case spec.MinAge != nil && now.Sub(info.ModTime()) < spec.MinAge.Duration:

@@ -777,6 +777,21 @@ func TestResume(t *testing.T) {
 			t.Error("the only copy of the old version was lost")
 		}
 	})
+	t.Run("stopped before noting the move to the trash, and a newer source exists", func(t *testing.T) {
+		t.Parallel()
+		e, j, st := stage(t)
+		must(j.trash(e.src(), st))
+		st.Trashed = false
+		must(j.save(st))
+		e.write(e.src(), []byte("newer, and broken"))
+		j.close()
+		if _, err := e.convert(); err == nil {
+			t.Error("the broken newer file was accepted")
+		}
+		if got, _ := os.ReadFile(e.out("s/ep.mkv")); string(got) != encoded {
+			t.Error("the result of the old version was lost")
+		}
+	})
 	t.Run("staged file missing without a reason is an error", func(t *testing.T) {
 		t.Parallel()
 		e, j, st := stage(t)

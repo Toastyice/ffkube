@@ -45,6 +45,6 @@ func (p *progressStatus) serve(addr string) error {
 		_ = json.NewEncoder(w).Encode(now)
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() { _ = srv.Serve(l) }()
+	go func() { _ = srv.Serve(l) }() // until the program ends
 	return nil
 }

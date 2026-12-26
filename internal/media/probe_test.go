@@ -22,8 +22,24 @@ func TestTracks(t *testing.T) {
 	} {
 		tr.add(l)
 	}
-	want := Track{Packets: 3, Bytes: 60, Start: 4500 * time.Millisecond, End: 5500 * time.Millisecond, Shown: 4500 * time.Millisecond, NoTime: 1}
+	want := Track{Packets: 3, Bytes: 60, Start: 4500 * time.Millisecond, End: 5500 * time.Millisecond, Shown: 4500 * time.Millisecond, NoTime: 1, timed: true}
 	if len(tr) != 2 || !reflect.DeepEqual(tr[0], want) || tr[1].Span() != 20*time.Millisecond || tr.End() != want.End {
+		t.Errorf("%+v", tr)
+	}
+}
+
+// The first packet of some files has no time.
+func TestTrackStartsAtFirstTime(t *testing.T) {
+	tr := Tracks{}
+	for _, l := range []string{
+		"stream_index=0|pts_time=N/A|dts_time=N/A|duration_time=0.5|size=10",
+		"stream_index=0|pts_time=5.0|dts_time=5.0|duration_time=0.5|size=10",
+		"stream_index=0|pts_time=5.5|dts_time=5.5|duration_time=0.5|size=10",
+		"stream_index=1|pts_time=-3.0|dts_time=N/A|duration_time=1.0|size=10",
+	} {
+		tr.add(l)
+	}
+	if tr[0].Start != 5*time.Second || tr[0].End != 6*time.Second || tr[1].End != -2*time.Second {
 		t.Errorf("%+v", tr)
 	}
 }

@@ -257,6 +257,7 @@ type Track struct {
 	// of timeUnit. A film of three hours needs 1 MB.
 	Times []int32
 	base  time.Duration
+	timed bool // has a packet with a time, so Start and End are known
 }
 
 const timeUnit = 100 * time.Microsecond
@@ -335,7 +336,7 @@ func (t Tracks) add(line string) {
 	if index < 0 {
 		return
 	}
-	tr, seen := t[index]
+	tr := t[index]
 	tr.Packets++
 	tr.Bytes += size
 	tr.addTime(pts, hasPTS, video, hidden)
@@ -343,12 +344,13 @@ func (t Tracks) add(line string) {
 		pts, hasPTS = dts, hasDTS
 	}
 	if hasPTS {
-		if !seen || pts < tr.Start {
+		if !tr.timed || pts < tr.Start {
 			tr.Start = pts
 		}
-		if !seen || pts+dur > tr.End {
+		if !tr.timed || pts+dur > tr.End {
 			tr.End = pts + dur
 		}
+		tr.timed = true
 	}
 	t[index] = tr
 }

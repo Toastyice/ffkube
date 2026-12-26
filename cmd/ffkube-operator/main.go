@@ -34,7 +34,9 @@ func main() {
 
 func run() error {
 	o := controller.Options{
-		HTTP: &http.Client{Timeout: 3 * time.Second},
+		// Only for the progress. All pods are asked one after the other, so a network
+		// that lets nothing through must not take long.
+		HTTP: &http.Client{Timeout: time.Second},
 		// Almost nothing, so that any node can start a conversion. Without a
 		// limit it still uses all idle cores, and gives way to other pods.
 		CPURequest:    resource.MustParse("100m"),

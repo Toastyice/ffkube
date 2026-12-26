@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"cmp"
+	"sync/atomic"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
@@ -8,9 +11,8 @@ import (
 )
 
 var (
-	transcodes = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "ffkube_transcodes", Help: "Transcodes by library and phase.",
-	}, []string{"library", "phase"})
+	queueSize = &queueMetric{desc: prometheus.NewDesc(
+		"ffkube_transcodes", "Transcodes by library and phase.", []string{"library", "phase"}, nil)}
 	finished = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ffkube_transcodes_finished_total", Help: "Finished transcodes by library and phase.",
 	}, []string{"library", "phase"})
@@ -39,7 +41,7 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(libraryFiles, librarySourceBytes, libraryOutputBytes, transcodes, finished, savedBytes, encodedFrames, encodedSeconds)
+	metrics.Registry.MustRegister(libraryFiles, librarySourceBytes, libraryOutputBytes, queueSize, finished, savedBytes, encodedFrames, encodedSeconds)
 }
 
 func observeLibrary(name string, s *v1alpha1.LibraryStatistics) {
@@ -55,15 +57,36 @@ func forgetLibrary(name string) {
 	}
 }
 
-func observeQueue(all []v1alpha1.Transcode) {
-	transcodes.Reset()
-	for _, t := range all {
-		phase := t.Status.Phase
-		if phase == "" {
-			phase = v1alpha1.PhasePending
-		}
-		transcodes.WithLabelValues(t.Spec.Library, string(phase)).Inc()
+// queueMetric replaces all its numbers at once. An ordinary gauge would be empty or
+// half counted for a moment at each update, and an alert could end because of that.
+type queueMetric struct {
+	desc *prometheus.Desc
+	now  atomic.Pointer[map[libraryPhase]int]
+}
+
+type libraryPhase struct {
+	library string
+	phase   v1alpha1.Phase
+}
+
+func (q *queueMetric) Describe(ch chan<- *prometheus.Desc) { ch <- q.desc }
+
+func (q *queueMetric) Collect(ch chan<- prometheus.Metric) {
+	now := q.now.Load()
+	if now == nil {
+		return // not counted yet
 	}
+	for k, n := range *now {
+		ch <- prometheus.MustNewConstMetric(q.desc, prometheus.GaugeValue, float64(n), k.library, string(k.phase))
+	}
+}
+
+func (q *queueMetric) observe(all []v1alpha1.Transcode) {
+	now := map[libraryPhase]int{}
+	for _, t := range all {
+		now[libraryPhase{t.Spec.Library, cmp.Or(t.Status.Phase, v1alpha1.PhasePending)}]++
+	}
+	q.now.Store(&now)
 }
 
 func observeFinished(t *v1alpha1.Transcode) {

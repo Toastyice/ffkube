@@ -46,7 +46,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	if err := r.List(ctx, &transcodes, ns, client.UnsafeDisableDeepCopy); err != nil {
 		return ctrl.Result{}, err
 	}
-	observeQueue(transcodes.Items)
+	queueSize.observe(transcodes.Items)
 	var jobs batchv1.JobList
 	if err := r.Live.List(ctx, &jobs, ns, client.MatchingLabels(encoderLabels())); err != nil {
 		return ctrl.Result{}, err

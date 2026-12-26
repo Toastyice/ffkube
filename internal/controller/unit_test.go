@@ -51,6 +51,9 @@ func TestScan(t *testing.T) {
 	for _, f := range found.files {
 		names = append(names, f.Source)
 	}
+	if !strings.Contains(found.message(), "1 empty files") {
+		t.Errorf("the empty file is not mentioned: %q", found.message())
+	}
 	if found.badName != 1 || !slices.Equal(names, []string{"S 1/b.MP4", "a.mkv"}) {
 		t.Errorf("%q bad names=%d", names, found.badName)
 	}

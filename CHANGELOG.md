@@ -30,6 +30,10 @@ without the `v`, the version of the Helm chart.
 - Fixed: with very long paths, the result of a good conversion could not be read, and the statistics missed it.
   Now the paths that do not fit are left out, and only the log has them
 - Fixed: if the share was full, the unfinished copy stayed in the staging folder and kept it full
+- The message of a library also counts empty files. Before, they were skipped without a word
+- Fixed: the metric `ffkube_transcodes` was incomplete for a moment at every update
+- Fixed: if the first packet of a track has no time, the track seemed to start at 0
+- If the operator cannot reach the conversions, asking for their progress holds up the other updates less
 - A share that does not answer is now noticed after one to two minutes. The library is not `Ready`, with the
   reason `ShareNotAnswering`, and running conversions say that they wait. Before, all libraries
   silently stopped looking for files
