@@ -65,6 +65,9 @@ Kustomize, set `--more-claims=nas2` in `config/default/deployment.yaml` and moun
 - Two claims for the same folder of a NAS look like two shares, so ffkube cannot notice that two libraries use the
   same files. Do not do that.
 
+If the share ignores the difference between upper and lower case, `In` and `in` are the same folder for it, but not
+for ffkube. Write a folder the same way everywhere.
+
 Folders below the input folder are kept in the output and the trash. Once the
 last file of such a folder is converted, the empty folder is removed from the
 input. A folder that still holds anything, such as a subtitle file, stays.
@@ -108,6 +111,7 @@ spec:
 ```
 
 - A window whose `end` is earlier than its `start` ends on the next day. `days` are the days on which it starts.
+- The hour that is skipped in spring does not exist, so a window that lies completely inside it is left out that day.
 - Only the start is limited. **A conversion that runs is finished**, which can be hours after the window ends.
 - Files are still found and queued at any time, and reports run at any time.
 - `kubectl get medialibraries` shows when conversions start again.
@@ -121,6 +125,10 @@ no unit for days. The space of a conversion is only free after that.
 
 **Use the trash and staging folders for nothing else.** Everything below a folder in the trash that is
 named like a day, such as `2026-12-26`, is deleted when that day is old enough, no matter who put it there.
+
+If you delete a library or a Transcode in the seconds in which a result is published, nobody may be left to finish
+it. If a file is then missing in the output, the original is in the trash, and the result is in the staging folder, in
+a file named `output`. Files there that wait to be published are never deleted.
 
 To get an original back, move it from the trash to any folder outside of the library. In
 the input folder it would be converted again.
@@ -202,6 +210,9 @@ bin/ffkube-converter --profile profiles/anime-h265.yaml --keep-original \
   --input in --output out --staging .staging --trash .trash \
   --scratch /some/local/disk "in/Show/S01E01.mkv"
 ```
+
+With `--keep-original`, a second run for the same file ends with an error, because the result exists already. Delete the
+result first.
 
 Without `--keep-original`, the original moves to `.trash/<date>/`. Add
 `--trash-retention 168h` to empty old trash after each success.

@@ -10,7 +10,7 @@ FFMPEG_DIR   := $(K8S_DIR)/$(subst :,-,$(notdir $(firstword $(subst @, ,$(FFMPEG
 HELM_VERSION ?= 4.3.3
 HELM         := $(K8S_DIR)/helm-$(HELM_VERSION)/helm
 
-.PHONY: build images generate test test-tools print-assets print-ffmpeg print-helm ffmpeg ffmpeg-sources
+.PHONY: build images generate test test-race test-tools print-assets print-ffmpeg print-helm ffmpeg ffmpeg-sources
 build:
 	go build -o bin/ ./cmd/...
 
@@ -69,3 +69,8 @@ print-assets:
 test: test-tools ffmpeg
 	go vet ./...
 	PATH=$(FFMPEG_DIR):$$PATH KUBEBUILDER_ASSETS=$(ASSETS) HELM=$(HELM) go test -parallel 4 ./...
+
+# As in CI. Finds two goroutines that use the same data without protection. Needs a C
+# compiler and more time; one package after the other, because it also needs memory.
+test-race: test-tools ffmpeg
+	PATH=$(FFMPEG_DIR):$$PATH KUBEBUILDER_ASSETS=$(ASSETS) HELM=$(HELM) go test -race -p 1 -parallel 2 -timeout 30m ./...

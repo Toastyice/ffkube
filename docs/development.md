@@ -22,7 +22,7 @@ the operator against a real API server, scheduler and Job controller, without Do
 needs Linux on amd64 or arm64 and takes a few minutes. After a change in `api/`, run `make generate`
 and commit the result.
 
-CI also runs the tests with the race detector (`go test -race`, needs a C compiler) and
+CI also runs the tests with the race detector (`make test-race`, needs a C compiler) and
 [golangci-lint](https://golangci-lint.run/docs/welcome/install/local/) v2.16.0. Run `golangci-lint run`
 before a push to see the same findings.
 

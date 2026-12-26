@@ -149,8 +149,8 @@ for.
   step.
 - `go get PACKAGE@VERSION`, then `go mod tidy`, then all tests.
 - A new Go patch release usually contains security fixes: raise the `go` line
-  in `go.mod`. The image takes the newest 1.27 by its tag, `golang:1.27-trixie`,
-  but only when it is built again.
+  in `go.mod`. The images in the `Dockerfile` are fixed by checksum; Dependabot proposes
+  newer ones as pull requests.
 - `govulncheck` says what else needs an update. An indirect module can be
   raised alone: `go get golang.org/x/net@VERSION && go mod tidy`.
 

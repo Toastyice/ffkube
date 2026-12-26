@@ -117,7 +117,7 @@ warning on every conversion; see `harmless` in `internal/convert/ffmpeg.go`.
 ## Race detector
 
 Finds two goroutines that use the same variable without protection. It only
-sees what the tests execute, and needs a C compiler:
+sees what the tests execute, and needs a C compiler. `make test-race` runs all, or by part:
 
 ```sh
 go test -race -count=1 ./internal/media ./internal/plan ./internal/profile ./internal/convert

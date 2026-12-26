@@ -475,7 +475,8 @@ To see how close the new video looks to the original, add this to a profile:
 The status then has `vmaf`, the average from 0 to 100, and `vmafLow`, which all
 but the worst 1% of frames reach. The score never changes what happens to a
 file. VMAF was made for films, so for anime use it to compare settings. If a video
-is scaled down, it is compared with the scaled-down original.
+is scaled down, it is compared with the scaled-down original. For HDR videos the score says little, because VMAF was
+not made for them.
 
 ## A crf for each file
 
