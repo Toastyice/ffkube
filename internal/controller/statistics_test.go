@@ -149,7 +149,7 @@ func TestUncountedEntryStays(t *testing.T) {
 	tr := finishedEntry(v1alpha1.PhaseSucceeded, 99*day)
 	delete(tr.Annotations, v1alpha1.CountedAnnotation)
 	c := fakeServer(t, interceptor.Funcs{}, tr)
-	r := &TranscodeReconciler{Client: c, Live: c, Options: &Options{KeepSucceeded: time.Hour}}
+	r := &TranscodeReconciler{Client: c, Live: c, Options: &Options{KeepSucceeded: time.Hour}, Refused: &refusals{}}
 	key := client.ObjectKeyFromObject(tr)
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
 		t.Fatal(err)

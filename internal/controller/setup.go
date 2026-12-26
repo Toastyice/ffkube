@@ -19,11 +19,12 @@ func Setup(mgr ctrl.Manager, o *Options) error {
 	if err := (&LibraryReconciler{Client: mgr.GetClient(), Options: o}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	if err := (&QueueReconciler{Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o}).SetupWithManager(mgr); err != nil {
+	refused := &refusals{}
+	if err := (&QueueReconciler{Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o, Refused: refused}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	return (&TranscodeReconciler{
-		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o,
+		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o, Refused: refused,
 		Events: mgr.GetEventRecorder("ffkube"),
 	}).SetupWithManager(mgr)
 }

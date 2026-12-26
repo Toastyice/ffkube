@@ -6,6 +6,12 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
+## Unreleased
+
+- Fixed: if Kubernetes refused the Job of one file, for example because of a policy or a quota, the
+  whole queue stopped and only the log said why. Now the next file starts, and the message
+  of the refused one shows the reason. It is tried again after 5 minutes
+
 ## 0.1.0-rc.3
 
 A test release with more ways to say which files need no conversion. Profiles with `skip` must be

@@ -111,7 +111,7 @@ func TestIdleEntriesAskNothing(t *testing.T) {
 					return errAsked
 				},
 			})
-			r := &TranscodeReconciler{Client: fakeServer(t, interceptor.Funcs{}, objects...), Live: live, Options: &Options{KeepSucceeded: 7 * day}}
+			r := &TranscodeReconciler{Client: fakeServer(t, interceptor.Funcs{}, objects...), Live: live, Options: &Options{KeepSucceeded: 7 * day}, Refused: &refusals{}}
 			got, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(tc.entry)})
 			if asked := errors.Is(err, errAsked); asked != tc.asks || err != nil && !asked {
 				t.Fatalf("asked %v, want %v, error %v", asked, tc.asks, err)
@@ -148,7 +148,7 @@ func TestFinishedJobsAreRemoved(t *testing.T) {
 		}
 		c := fakeServer(t, interceptor.Funcs{}, objects...)
 		key := client.ObjectKeyFromObject(tr)
-		r := &TranscodeReconciler{Client: c, Live: c, Options: &Options{KeepSucceeded: 7 * day}}
+		r := &TranscodeReconciler{Client: c, Live: c, Options: &Options{KeepSucceeded: 7 * day}, Refused: &refusals{}}
 		if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +205,7 @@ func TestQueueWithStaleCache(t *testing.T) {
 					return c.List(ctx, l, opts...)
 				},
 			}, now...)
-			r := &QueueReconciler{Client: cache, Live: live, Options: &Options{Namespace: "n", Image: "converter"}}
+			r := &QueueReconciler{Client: cache, Live: live, Options: &Options{Namespace: "n", Image: "converter"}, Refused: &refusals{}}
 			if _, err := r.Reconcile(t.Context(), ctrl.Request{}); err != nil {
 				t.Fatal(err)
 			}

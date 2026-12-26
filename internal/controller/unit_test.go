@@ -386,7 +386,7 @@ func TestSuspendedBeforeRunningWasSeen(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "a-pod", Namespace: "n", Labels: map[string]string{batchv1.JobNameLabel: "a"}},
 		Spec: corev1.PodSpec{NodeName: "worker1"}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tr, job, pod).WithStatusSubresource(tr).Build()
-	r := &TranscodeReconciler{Client: c, Live: c, Options: &Options{}}
+	r := &TranscodeReconciler{Client: c, Live: c, Options: &Options{}, Refused: &refusals{}}
 	key := client.ObjectKeyFromObject(tr)
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
 		t.Fatal(err)

@@ -3,6 +3,7 @@ package controller
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -35,6 +36,7 @@ type QueueReconciler struct {
 	// because there can be thousands; start looks once more at the one it takes.
 	Live    client.Reader
 	Options *Options
+	Refused *refusals // shared with the TranscodeReconciler
 }
 
 func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
@@ -74,7 +76,11 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		libraries[libs.Items[i].Name] = &libs.Items[i]
 	}
 	started := map[string]bool{} // by result
-	for _, t := range candidates(transcodes.Items, jobs.Items, libraries) {
+	refused := map[string]bool{} // by library
+	now := time.Now()
+	waiting := candidates(transcodes.Items, jobs.Items, libraries)
+	r.Refused.keep(waiting)
+	for _, t := range waiting {
 		if len(free) == 0 {
 			break
 		}
@@ -84,13 +90,23 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		if prof == nil || checkPaths(&lib.Spec) != nil || checkOverlap(lib, libs.Items) != nil || heldBack(t, lib) != "" || started[resultOf(t, lib)] {
 			continue
 		}
+		// A quota refuses every file. One try per library and pass is enough to
+		// reach the next file, without a request for each of thousands.
+		if refused[t.Spec.Library] || r.Refused.paused(t.UID, now) {
+			continue
+		}
 		// A file that needs a larger node than those that are free does not
 		// hold up the others. One that fits nowhere never starts.
 		node := smallest(free, r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests)
 		if node == nil {
 			continue
 		}
-		if ok, err := r.start(ctx, t, lib, prof); err != nil {
+		if ok, err := r.start(ctx, t, lib, prof); errors.Is(err, errRefused) {
+			log.FromContext(ctx).Info("job refused", "file", t.Spec.Source, "transcode", t.Name, "reason", err.Error())
+			r.Refused.add(t.UID, err, now)
+			refused[t.Spec.Library] = true
+			continue
+		} else if err != nil {
 			return ctrl.Result{}, fmt.Errorf("start %s: %w", t.Name, err)
 		} else if !ok {
 			continue
@@ -101,6 +117,9 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	}
 	if hasOrphan(jobs.Items, pods.Items) {
 		return ctrl.Result{RequeueAfter: orphanInterval}, nil
+	}
+	if len(refused) > 0 {
+		return ctrl.Result{RequeueAfter: refusedInterval}, nil
 	}
 	return ctrl.Result{RequeueAfter: time.Minute}, nil
 }
@@ -153,7 +172,9 @@ func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode,
 	if err := controllerutil.SetControllerReference(t, job, r.Scheme()); err != nil {
 		return false, err
 	}
-	if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+	if err := r.Create(ctx, job); isRefusal(err) {
+		return false, fmt.Errorf("%w: %w", errRefused, err)
+	} else if err != nil && !apierrors.IsAlreadyExists(err) {
 		return false, err
 	}
 	log.FromContext(ctx).Info("started", "file", t.Spec.Source, "transcode", t.Name)

@@ -32,6 +32,7 @@ type TranscodeReconciler struct {
 	Live    client.Reader // see QueueReconciler
 	Events  events.EventRecorder
 	Options *Options
+	Refused *refusals // filled by the QueueReconciler
 }
 
 func (r *TranscodeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -181,7 +182,10 @@ func (r *TranscodeReconciler) whyWaiting(ctx context.Context, t *v1alpha1.Transc
 		return "", err
 	}
 	needs := r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests
-	return noNodeFor(r.Options.converting(nodes.Items), needs), nil
+	if none := noNodeFor(r.Options.converting(nodes.Items), needs); none != "" {
+		return none, nil
+	}
+	return r.Refused.reason(t.UID), nil
 }
 
 // sameResult returns a file that is being converted and gets the same name as t.

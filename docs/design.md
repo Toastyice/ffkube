@@ -67,6 +67,11 @@ others. It knows the size of a node, but not what other pods use; the scheduler
 decides that. A file that is too large for every node gets no Job, and its
 status says why.
 
+Kubernetes can also refuse a Job, because of a quota, a policy or a webhook. The status of
+the file then shows the reason, the next file is tried, and the refused one again
+after 5 minutes. After a refusal the library tries its next file 10 seconds later, because a
+quota refuses them all, and thousands of requests would not help.
+
 If a node is drained, its file starts again elsewhere, and this does not count as a
 failure. If a node dies, its file waits until Kubernetes confirms that the pod
 is gone. That is slower, but there are never two writers.
