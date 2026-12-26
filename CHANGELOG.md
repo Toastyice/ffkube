@@ -6,7 +6,11 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.1.0-rc.2
+
+A test release with three new ways to convert. Profiles for 0.1.0-rc.1 work without a change.
+Not tested yet: files of full length and 4K with the new ones, programs for editing, TVs and
+phones.
 
 - ProRes for editing, in the block `prores` with the profiles Proxy, LT, Standard and HQ. Its
   files are many times larger than the source, so the profile must say how much local disk

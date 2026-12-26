@@ -19,18 +19,18 @@ To try ffkube on your own computer first, without a share, see
 The chart is an OCI image, so there is no repository to add. It works with Helm 3 and 4:
 
 ```sh
-helm install ffkube oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0-rc.1 \
+helm install ffkube oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0-rc.2 \
   --namespace ffkube --create-namespace --set media.claim=media
 ```
 
 [values.yaml](../charts/ffkube/values.yaml) describes all settings, or:
 
 ```sh
-helm show values oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0-rc.1
+helm show values oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0-rc.2
 ```
 
-The version of the chart is also the version of both images: chart `0.1.0-rc.1`
-installs `v0.1.0-rc.1`. The [changelog](../CHANGELOG.md) says what changed, and before 1.0 also what to
+The version of the chart is also the version of both images: chart `0.1.0-rc.2`
+installs `v0.1.0-rc.2`. The [changelog](../CHANGELOG.md) says what changed, and before 1.0 also what to
 adjust.
 
 The chart updates the CRDs with every upgrade, and leaves them in the cluster when it
@@ -47,7 +47,7 @@ metadata:
 spec:
   interval: 12h
   url: oci://ghcr.io/toastyice/ffkube/charts/ffkube
-  ref: { tag: 0.1.0-rc.1 }
+  ref: { tag: 0.1.0-rc.2 }
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
