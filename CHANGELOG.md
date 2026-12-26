@@ -6,11 +6,18 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.1.0
+
+The first version that is not a test release. It is still young, so try it with copies of your files first. Not
+tested yet: the new features below in a real cluster with a real NAS, and arm64 on a real node. The automatic tests cover
+them, on both architectures.
+
+Profiles and libraries for 0.1.0-rc.3 work without a change. If you come from rc.1 or rc.2, read "Before you
+upgrade" [in the section of rc.3](https://github.com/Toastyice/ffkube/blob/main/CHANGELOG.md#010-rc3).
 
 - Every release has the complete source code of the ffmpeg in its image, as its license asks
 - `targetVMAF` in a profile chooses the `crf` for each file, by encoding short samples and measuring how
-  close they look to the original. Read [its limits](docs/profiles.md#a-crf-for-each-file) first, above all for anime
+  close they look to the original. Read [its limits](https://github.com/Toastyice/ffkube/blob/v0.1.0/docs/profiles.md#a-crf-for-each-file) first, above all for anime
 - Libraries can be on different shares, with `media.moreClaims` in the chart and `claim` in the library
 - Libraries can start conversions only at certain times, such as at night, with `schedule`
 - An example of an alert for failed files, and how to send it to ntfy or by email
