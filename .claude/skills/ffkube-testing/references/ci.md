@@ -31,9 +31,10 @@ asked for a release.** The order matters:
 2. `prepare`: the text from `CHANGELOG.md`, and the sources of ffmpeg.
 3. `images`: each architecture on its own machine, pushed without a tag.
 4. `publish`: package the chart, create the release page as a draft with the sources, tag the
-   images, push the chart, show the page.
+   images, check that anyone can download them, push the chart, show the page.
 
-What can fail comes before what others can see. The license of ffmpeg asks for the
+What can fail comes before what others can see. Never publish the chart unless both images
+can be downloaded: it would install, and then nothing would start. The license of ffmpeg asks for the
 sources, so no image may be public without them. The workflow cannot be tried without
 a release: run the shell lines of a changed step locally, with a script in place of `gh`.
 

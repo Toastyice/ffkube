@@ -130,7 +130,21 @@ jobs:
             docker buildx imagetools create --tag "$REGISTRY/$image:$TAG" "${parts[@]/#*\//$REGISTRY/$image@sha256:}"
             docker buildx imagetools inspect "$REGISTRY/$image:$TAG"
           done
-      # The chart is an OCI image too. It comes last, because it names the others.
+      # Without a login, as users do it. A new package on ghcr.io is private at first.
+      - name: Both images can be downloaded
+        run: |
+          for image in converter operator; do
+            name="${REGISTRY#ghcr.io/}/$image"
+            token=$(curl -sS --retry 3 "https://ghcr.io/token?scope=repository:$name:pull" | jq -r '.token // empty')
+            curl -sS --retry 3 -o index.json -H "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+              "https://ghcr.io/v2/$name/manifests/$TAG"
+            for arch in amd64 arm64; do
+              jq -e --arg arch "$arch" 'any(.manifests[]?.platform; .os == "linux" and .architecture == $arch)' index.json > /dev/null ||
+                { echo "::error::$name:$TAG cannot be downloaded for $arch, so the chart is not published. Is the package public?"; exit 1; }
+            done
+          done
+      # The chart is an OCI image too. It comes last, because it is useless without the others.
       - name: Chart
         run: |
           echo "$GH_TOKEN" | "$HELM" registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin

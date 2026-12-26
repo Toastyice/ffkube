@@ -53,7 +53,8 @@ A Git tag such as `v0.1.0` builds both images and the chart and publishes them o
 `ghcr.io`. Before that, move the entries of `CHANGELOG.md` from "Unreleased" to a section
 with the version, such as `## 0.1.0`; it becomes the text of the release.
 
-The release page stays a draft until the images and the chart are there. If a step fails, repair the
+The release page stays a draft until the images and the chart are there. The chart is only published if both images
+can be downloaded without a login. If a step fails, repair the
 cause and use "Re-run failed jobs" on GitHub.
 
 A release also has the complete source code of the ffmpeg in the converter image, because the
