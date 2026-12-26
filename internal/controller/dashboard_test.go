@@ -9,13 +9,17 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"sigs.k8s.io/yaml"
+
+	"github.com/Toastyice/ffkube/api/v1alpha1"
 )
 
 const dashboardFile = "../../config/dashboard/ffkube.json"
 
-// A renamed metric or label would only leave a panel empty, which nobody reports.
-func TestDashboardUsesExistingMetrics(t *testing.T) {
-	labels := map[string][]string{} // by metric
+// metricLabels returns the labels of the metrics that queries may use.
+func metricLabels(t *testing.T) map[string][]string {
+	t.Helper()
+	labels := map[string][]string{}
 	desc := regexp.MustCompile(`fqName: "([^"]+)".*variableLabels: \{([^}]*)\}`)
 	for _, c := range []prometheus.Collector{transcodes, encodedFrames, encodedSeconds, libraryFiles, librarySourceBytes, libraryOutputBytes} {
 		ch := make(chan *prometheus.Desc, 1)
@@ -26,7 +30,74 @@ func TestDashboardUsesExistingMetrics(t *testing.T) {
 		}
 		labels[m[1]] = strings.Split(m[2], ",")
 	}
+	return labels
+}
 
+var (
+	selector = regexp.MustCompile(`(ffkube_\w+)(?:\{([^}]*)\})?`)
+	matcher  = regexp.MustCompile(`(\w+)=~?"`)
+	grouping = regexp.MustCompile(`by \(([^)]*)\)`)
+)
+
+// checkQuery returns the metrics that a query uses.
+func checkQuery(t *testing.T, title, query string, labels map[string][]string) []string {
+	t.Helper()
+	var used, known []string
+	for _, m := range selector.FindAllStringSubmatch(query, -1) {
+		has, exists := labels[m[1]]
+		if !exists {
+			t.Errorf("%s: %s does not exist", title, m[1])
+		}
+		used, known = append(used, m[1]), append(known, has...)
+		for _, l := range matcher.FindAllStringSubmatch(m[2], -1) {
+			if !slices.Contains(has, l[1]) {
+				t.Errorf("%s: %s has no label %s", title, m[1], l[1])
+			}
+		}
+	}
+	for _, g := range grouping.FindAllStringSubmatch(query, -1) {
+		for l := range strings.SplitSeq(g[1], ", ") {
+			if !slices.Contains(known, l) {
+				t.Errorf("%s: no metric has the label %s", title, l)
+			}
+		}
+	}
+	return used
+}
+
+// An alert with a wrong name never fires, which looks like good news.
+func TestAlertsUseExistingMetrics(t *testing.T) {
+	data, err := os.ReadFile("../../config/alerts/ffkube.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rule struct {
+		Spec struct {
+			Groups []struct {
+				Rules []struct{ Alert, Expr string }
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &rule); err != nil {
+		t.Fatal(err)
+	}
+	labels, found := metricLabels(t), 0
+	for _, g := range rule.Spec.Groups {
+		for _, r := range g.Rules {
+			found += len(checkQuery(t, r.Alert, r.Expr, labels))
+			if m := regexp.MustCompile(`phase="(\w+)"`).FindStringSubmatch(r.Expr); m == nil || m[1] != string(v1alpha1.PhaseFailed) {
+				t.Errorf("%s: wrong phase in %s", r.Alert, r.Expr)
+			}
+		}
+	}
+	if found == 0 {
+		t.Error("no alert uses a metric")
+	}
+}
+
+// A renamed metric or label would only leave a panel empty, which nobody reports.
+func TestDashboardUsesExistingMetrics(t *testing.T) {
+	labels := metricLabels(t)
 	data, err := os.ReadFile(dashboardFile)
 	if err != nil {
 		t.Fatal(err)
@@ -46,34 +117,14 @@ func TestDashboardUsesExistingMetrics(t *testing.T) {
 		t.Errorf("uid %q", d.UID)
 	}
 	used, ids := map[string]bool{}, map[int]bool{}
-	selector := regexp.MustCompile(`(ffkube_\w+)(?:\{([^}]*)\})?`)
-	matcher := regexp.MustCompile(`(\w+)=~?"`)
-	grouping := regexp.MustCompile(`by \(([^)]*)\)`)
 	for _, p := range d.Panels {
 		if ids[p.ID] || len(p.Targets) == 0 {
 			t.Errorf("%s: needs its own id, and a query", p.Title)
 		}
 		ids[p.ID] = true
 		for _, q := range p.Targets {
-			var known []string // of any metric in this query
-			for _, m := range selector.FindAllStringSubmatch(q.Expr, -1) {
-				has, exists := labels[m[1]]
-				if !exists {
-					t.Errorf("%s: %s does not exist", p.Title, m[1])
-				}
-				used[m[1]], known = true, append(known, has...)
-				for _, l := range matcher.FindAllStringSubmatch(m[2], -1) {
-					if !slices.Contains(has, l[1]) {
-						t.Errorf("%s: %s has no label %s", p.Title, m[1], l[1])
-					}
-				}
-			}
-			for _, g := range grouping.FindAllStringSubmatch(q.Expr, -1) {
-				for l := range strings.SplitSeq(g[1], ", ") {
-					if !slices.Contains(known, l) {
-						t.Errorf("%s: no metric has the label %s", p.Title, l)
-					}
-				}
+			for _, m := range checkQuery(t, p.Title, q.Expr, labels) {
+				used[m] = true
 			}
 		}
 	}

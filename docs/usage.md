@@ -120,6 +120,40 @@ metrics of the operator. Then choose one way:
 
 Choose the data source at the top of the dashboard. It must have the type Prometheus.
 
+### Alert for failed files
+
+[config/alerts](../config/alerts/ffkube.yaml) has a rule that fires as long as a library has failed files.
+It ends when you [retry or delete](#everyday-commands) them. A further failure in the same library does
+not start a new alert, so look at the whole list.
+
+- With the Prometheus Operator or the operator of VictoriaMetrics: `kubectl apply -f config/alerts/ffkube.yaml`.
+  Some installations, such as kube-prometheus-stack, only read rules with a certain label, often `release: NAME`.
+- With Prometheus alone: copy the content of `spec` to a rule file.
+- With alerts in Grafana: create a rule with the query from `expr`.
+
+Alertmanager then sends it, for example to the app [ntfy](https://ntfy.sh) or by email:
+
+```yaml
+route:
+  receiver: ntfy                # or email
+  group_by: [alertname, library]
+  repeat_interval: 1d           # remind once a day
+receivers:
+  - name: ntfy
+    webhook_configs:
+      - url: https://ntfy.sh/YOUR-TOPIC?template=alertmanager
+  - name: email
+    email_configs:
+      - to: me@example.com
+        from: alerts@example.com
+        smarthost: smtp.example.com:587
+        auth_username: alerts@example.com
+        auth_password_file: /etc/alertmanager/smtp-password
+```
+
+On ntfy.sh, everyone who knows the topic can read it, and the message contains the name of the library. Choose a
+topic that nobody can guess, or run your own server.
+
 ## Try the converter alone
 
 Show the plan and the ffmpeg command without changing anything:

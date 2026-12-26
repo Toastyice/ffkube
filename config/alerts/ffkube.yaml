@@ -1,0 +1,19 @@
+# Optional: an alert for failed files, for clusters with the Prometheus Operator or
+# the operator of VictoriaMetrics. For Prometheus alone, the content of "spec" is a
+# normal rule file.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ffkube
+  namespace: ffkube
+spec:
+  groups:
+    - name: ffkube
+      rules:
+        # Ends when the files are tried again or removed from the list.
+        - alert: FfkubeFilesFailed
+          expr: sum by (library) (ffkube_transcodes{phase="Failed"}) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: "ffkube: failed files in library {{ $labels.library }}: {{ $value }}"
+            description: "See the reasons with: kubectl get transcodes -A -o wide"
