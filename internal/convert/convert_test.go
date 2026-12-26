@@ -661,6 +661,8 @@ func TestResume(t *testing.T) {
 	}
 	// Each step as finish does it.
 	publishOnly := func(e *env, j *job, st *state) {
+		st.Links = 1
+		must(j.save(st))
 		must(errors.Join(os.MkdirAll(filepath.Dir(e.out(st.Output)), 0o755), os.Link(j.staged(), e.out(st.Output))))
 	}
 	check := func(t *testing.T, e *env) {
@@ -726,6 +728,20 @@ func TestResume(t *testing.T) {
 			t.Errorf("published twice: %v", f)
 		}
 	})
+	// A backup tool may give the staged file another name. That does not mean that it
+	// was published.
+	for _, trashed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("a backup links the staged file, original in the trash: %v", trashed), func(t *testing.T) {
+			t.Parallel()
+			e, j, st := stage(t)
+			if trashed {
+				must(j.trash(e.src(), st))
+			}
+			must(os.Link(j.staged(), filepath.Join(t.TempDir(), "backup")))
+			j.close()
+			check(t, e)
+		})
+	}
 	t.Run("a newer source is converted after finishing the old one", func(t *testing.T) {
 		t.Parallel()
 		e, j, st := stage(t)

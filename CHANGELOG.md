@@ -20,6 +20,9 @@ without the `v`, the version of the Helm chart.
   of the refused one shows the reason. It is tried again after 5 minutes
 - Fixed: if the NAS restarted while a file was read, a healthy file could count as damaged or
   as wrongly converted, and was not tried again. The original was never touched
+- Fixed: if a conversion was interrupted just before publishing, and a backup tool had added a hard link to
+  the result in the staging folder, the result was deleted and reported as a success. The original
+  could then be the only copy, in the trash
 - Fixed: if the share was full, the unfinished copy stayed in the staging folder and kept it full
 - A share that does not answer is now noticed after one to two minutes. The library is not `Ready`, with the
   reason `ShareNotAnswering`, and running conversions say that they wait. Before, all libraries

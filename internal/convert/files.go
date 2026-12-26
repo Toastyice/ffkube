@@ -86,6 +86,7 @@ type state struct {
 	Trash         string    `json:"trash,omitempty"` // relative to the trash folder
 	Trashed       bool      `json:"trashed,omitempty"`
 	Published     bool      `json:"published,omitempty"`
+	Links         uint64    `json:"links,omitempty"` // names of the staged file just before publishing
 	KeepOriginal  bool      `json:"keepOriginal,omitempty"`
 	Move          bool      `json:"move,omitempty"` // the original is the output
 	// Done means that nothing is left to do. The state then only tells another run
@@ -284,10 +285,14 @@ func (j *job) finish(st *state) error {
 		return fmt.Errorf("the finished file is missing from staging: %w", err)
 	}
 	// If out is the staged file itself, a previous run stopped just after
-	// publishing it.
+	// publishing it. If the staged file has more names than before, somebody has already
+	// taken it from the output folder. A backup tool may add names too, but
+	// hardly in the moment between writing the number down and publishing.
 	existing, err := os.Lstat(out)
 	linked := err == nil && os.SameFile(staged, existing)
-	if !linked && staged.Sys().(*syscall.Stat_t).Nlink == 1 {
+	links := uint64(staged.Sys().(*syscall.Stat_t).Nlink) //nolint:unconvert // uint32 on arm64
+	taken := st.Links > 0 && links > st.Links
+	if !linked && !taken {
 		// Check before touching the original.
 		if err := mustNotExist(out); err != nil {
 			return err
@@ -308,6 +313,10 @@ func (j *job) finish(st *state) error {
 		// this never overwrites, also on NFS, and the staged file stays
 		// until the state says that it was published.
 		if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
+			return err
+		}
+		st.Links = links
+		if err := j.save(st); err != nil {
 			return err
 		}
 		if err := os.Link(j.staged(), out); err != nil {
