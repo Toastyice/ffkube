@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,9 @@ func TestModeRulesAgree(t *testing.T) {
 		prores = "prores: {profile: HQ}"
 		disk   = "resources: {scratch: 100Gi}"
 	)
+	target := func(lowest, highest int) string {
+		return fmt.Sprintf(", targetVMAF: {score: 95, minCRF: %d, maxCRF: %d}", lowest, highest)
+	}
 	for _, tc := range []struct {
 		name, container, video, rest string
 		valid                        bool
@@ -40,6 +44,23 @@ func TestModeRulesAgree(t *testing.T) {
 		{"copy with skip", "mkv", "copy: {}", "skip: [{codecs: [hevc], maxSize: 1Gi}]", false},
 		{"copy and x265", "mkv", "copy: {}, " + x265, "", false},
 		{"copy and ffv1", "mkv", "copy: {}, ffv1: {}", disk, false},
+
+		{"target with x265", "mkv", x265 + target(1, 51), "", true},
+		{"target with x264", "mkv", x264 + target(20, 20), "", true},
+		{"target with svtav1", "mkv", svtav1 + target(1, 63), "", true},
+		{"target with vp9", "mkv", vp9 + target(1, 63), "", true},
+		{"target with ffv1", "mkv", ffv1 + target(1, 51), disk, false},
+		{"target with copy", "mkv", "copy: {}" + target(1, 51), "", false},
+		{"target with prores", "mkv", prores + target(1, 51), disk, false},
+		{"target too high for x265", "mkv", x265 + target(1, 52), "", false},
+		{"target too high for x264", "mkv", x264 + target(1, 52), "", false},
+		{"target too high for svtav1", "mkv", svtav1 + target(1, 64), "", false},
+		{"target from 0", "mkv", x265 + target(0, 20), "", false},
+		{"target the wrong way round", "mkv", x265 + target(21, 20), "", false},
+		{"target without limits", "mkv", x265 + ", targetVMAF: {score: 95}", "", false},
+		{"target of 100", "mkv", x265 + ", targetVMAF: {score: 100, minCRF: 10, maxCRF: 20}", "", false},
+		{"target of 49", "mkv", x265 + ", targetVMAF: {score: 49, minCRF: 10, maxCRF: 20}", "", false},
+		{"target with film grain", "mkv", "pixelFormat: yuv420p, svtav1: {preset: 5, filmGrain: {level: 8}, " + crf + "}" + target(1, 63), "", false},
 
 		{"ffv1", "mkv", ffv1, disk, true},
 		{"ffv1 with everything that is allowed", "mkv", ffv1 + ", hdr: Keep, interlaced: Ignore", "skip: [{codecs: [ffv1], maxSize: 1Gi}], verify: {minSavingPercent: 5}, " + disk, true},

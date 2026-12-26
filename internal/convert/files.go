@@ -99,6 +99,7 @@ type state struct {
 	OutputVideo string        `json:"outputVideo,omitempty"`
 	Frames      int64         `json:"frames,omitempty"`
 	AverageFPS  float64       `json:"averageFps,omitempty"`
+	CRF         int32         `json:"crf,omitempty"`
 	VMAF        *Score        `json:"vmaf,omitempty"`
 	Elapsed     time.Duration `json:"elapsed,omitempty"` // until the file was staged
 }
@@ -114,7 +115,7 @@ func (s *state) result(action string, took time.Duration) *Result {
 		SavedPercent: percentSaved(s.SourceBytes, s.OutputBytes),
 		VideoKept:    s.VideoKept, Seconds: took.Seconds(),
 		SourceVideo: s.SourceVideo, OutputVideo: s.OutputVideo,
-		Frames: s.Frames, AverageFPS: s.AverageFPS, VMAF: s.VMAF,
+		Frames: s.Frames, AverageFPS: s.AverageFPS, CRF: s.CRF, VMAF: s.VMAF,
 		Dropped: s.Dropped, Warnings: s.Warnings,
 	}
 }

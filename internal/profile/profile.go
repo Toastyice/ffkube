@@ -113,6 +113,7 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	if s.Video.MaxWidth < 0 || s.Video.MaxWidth%2 != 0 {
 		bad("spec.video.maxWidth: must be a positive even number")
 	}
+	validateTarget(&s.Video, bad)
 	switch s.Video.HDR {
 	case "": // only left by setDefaults with copy
 	case v1alpha1.HDRRefuse:
@@ -218,6 +219,30 @@ func validateResources(r *v1alpha1.ResourcesSpec, bad func(string, ...any)) {
 	}
 	if higher(r.Requests.Memory, r.Limits.Memory) {
 		bad("spec.resources.requests.memory: must not be higher than limits.memory")
+	}
+}
+
+func validateTarget(v *v1alpha1.VideoSpec, bad func(string, ...any)) {
+	const field = "spec.video.targetVMAF"
+	t := v.TargetVMAF
+	if t == nil {
+		return
+	}
+	if v.X265 == nil && v.SVTAV1 == nil && v.X264 == nil && v.VP9 == nil {
+		bad(field + ": needs an encoder with a crf: x265, svtav1, x264 or vp9")
+	}
+	if t.Score < 50 || t.Score > 99 {
+		bad(field + ".score: must be 50 to 99")
+	}
+	highest := int32(63)
+	if v.X265 != nil || v.X264 != nil {
+		highest = 51
+	}
+	if t.MinCRF < 1 || t.MaxCRF > highest || t.MinCRF > t.MaxCRF {
+		bad(field+": minCRF and maxCRF must be 1 to %d, and minCRF not higher than maxCRF", highest)
+	}
+	if v.SVTAV1 != nil && v.SVTAV1.FilmGrain != nil {
+		bad(field + ": does not work with svtav1.filmGrain, because VMAF takes new grain for damage")
 	}
 }
 

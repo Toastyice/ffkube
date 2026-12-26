@@ -98,7 +98,7 @@ var level = regexp.MustCompile(`(^|\] )\[(warning|error|fatal|panic)\] `)
 // when the result gets larger than room, in bytes. With plan.LogLevels among the
 // arguments, a message about an error or a repaired picture becomes errComplaint.
 func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, video media.Track, room int64) ([]string, error) {
-	c.Log.Info("running ffmpeg", "command", ShellQuote(append([]string{c.FFmpeg}, args...)))
+	c.logCommand(stage, args)
 	cmd := exec.CommandContext(ctx, c.FFmpeg, args...)
 	// SVT-AV1 writes its settings to the messages unless told to print only errors.
 	cmd.Env = append(os.Environ(), "SVT_LOG=1")
@@ -177,6 +177,12 @@ func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, 
 	return warnings, nil
 }
 
+func (c *Converter) logCommand(stage string, args []string) {
+	if stage != StageSampling { // there can be 200 of them for one file
+		c.Log.Info("running ffmpeg", "command", ShellQuote(append([]string{c.FFmpeg}, args...)))
+	}
+}
+
 // readProgress counts video frames. The time and speed that ffmpeg reports are
 // no use: they follow the track that is furthest behind, and so stop at the
 // last subtitle. The size of the result so far goes to written.
@@ -199,7 +205,9 @@ func (c *Converter) readProgress(r io.Reader, stage string, video media.Track, w
 		case "progress": // the last line of each report
 			p := encodingProgress(done, fps, video)
 			p.Stage = stage
-			if stage != StageEncoding && stage != StageCopying {
+			if stage == StageSampling { // nobody knows yet how many samples it takes
+				p = Progress{Stage: stage}
+			} else if stage != StageEncoding && stage != StageCopying {
 				// The encoding is over, so its percentage stays at 100.
 				p = Progress{Stage: stage, Percent: 100, RemainingSeconds: p.RemainingSeconds}
 			}

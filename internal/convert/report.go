@@ -89,6 +89,7 @@ type Progress struct {
 
 const (
 	StageChecking   = "Checking" // reads the whole source
+	StageSampling   = "Sampling" // tries crf values, only with targetVMAF
 	StageEncoding   = "Encoding"
 	StageCopying    = "Copying" // instead of Encoding, if the video stays as it is
 	StageVerifying  = "Verifying"

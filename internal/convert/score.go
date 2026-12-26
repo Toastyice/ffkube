@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Toastyice/ffkube/api/v1alpha1"
 	"github.com/Toastyice/ffkube/internal/media"
 	"github.com/Toastyice/ffkube/internal/plan"
 )
@@ -23,6 +24,23 @@ type Score struct {
 	// Low is what all but the worst 1% of the measured frames reach. The mean
 	// hides short ugly scenes.
 	Low float64 `json:"low"`
+}
+
+// scoreResult measures the finished file if the profile asks for it.
+func (c *Converter) scoreResult(ctx context.Context, scratch string, info *media.Info, src media.Tracks,
+	pl *plan.Plan, encoded string, spec *v1alpha1.VMAFSpec, st *state) error {
+	if spec == nil || st.VideoKept {
+		return nil
+	}
+	var err error
+	st.VMAF, err = c.score(ctx, scratch, info, src, pl, encoded, st.Frames, spec.EveryNthFrame)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	} else if err != nil {
+		// The file is verified; a missing score is no reason to lose it.
+		st.Warnings = append(st.Warnings, fmt.Sprintf("VMAF was not measured: %.200s", err))
+	}
+	return nil
 }
 
 func (c *Converter) score(ctx context.Context, scratch string, info *media.Info, src media.Tracks,
@@ -41,8 +59,18 @@ func (c *Converter) score(ctx context.Context, scratch string, info *media.Info,
 	c.show(Progress{Stage: StageScoring, Percent: 100})
 	began := time.Now()
 	table := filepath.Join(scratch, "vmaf.csv")
+	s, err := c.measure(ctx, StageScoring, pl.ScoreArgs(info.Path, plan.Part{}, encoded, table, nth, c.Threads), table, video)
+	if err != nil {
+		return nil, err
+	}
+	c.Log.Info("measured VMAF", "mean", s.Mean, "low", s.Low, "seconds", int(time.Since(began).Seconds()))
+	return s, nil
+}
+
+// measure runs ffmpeg with plan.ScoreArgs and reads its table.
+func (c *Converter) measure(ctx context.Context, stage string, args []string, table string, video media.Track) (*Score, error) {
 	// Its messages are in the log. They say nothing about the result.
-	if _, err := c.runFFmpeg(ctx, StageScoring, pl.ScoreArgs(info.Path, encoded, table, nth, c.Threads), video, math.MaxInt64); err != nil {
+	if _, err := c.runFFmpeg(ctx, stage, args, video, math.MaxInt64); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(table)
@@ -50,12 +78,7 @@ func (c *Converter) score(ctx context.Context, scratch string, info *media.Info,
 		return nil, err
 	}
 	defer f.Close()
-	s, err := readScores(f)
-	if err != nil {
-		return nil, err
-	}
-	c.Log.Info("measured VMAF", "mean", s.Mean, "low", s.Low, "seconds", int(time.Since(began).Seconds()))
-	return s, nil
+	return readScores(f)
 }
 
 // readScores reads the table that libvmaf writes, one line per measured frame.

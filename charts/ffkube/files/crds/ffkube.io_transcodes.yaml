@@ -62,6 +62,10 @@ spec:
       name: Average FPS
       priority: 1
       type: integer
+    - jsonPath: .status.crf
+      name: CRF
+      priority: 1
+      type: integer
     - jsonPath: .status.vmaf
       name: VMAF
       priority: 1
@@ -140,6 +144,11 @@ spec:
               completionTime:
                 format: date-time
                 type: string
+              crf:
+                description: CRF is what targetVMAF of the profile led to for this
+                  file.
+                format: int32
+                type: integer
               dropped:
                 description: |-
                   Dropped lists the tracks that a conversion would remove. Only in a
@@ -204,8 +213,8 @@ spec:
                   video takes two.'
                 type: string
               stage:
-                description: Stage is Checking, Encoding or Copying, Verifying, Scoring
-                  or Publishing.
+                description: Stage is Checking, Sampling, Encoding or Copying, Verifying,
+                  Scoring or Publishing.
                 type: string
               startTime:
                 description: |-

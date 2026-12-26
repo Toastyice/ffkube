@@ -717,6 +717,42 @@ spec:
                     - message: fastDecode has no effect with preset 9
                       rule: '!has(self.fastDecode) || self.fastDecode == 0 || self.preset
                         <= 8'
+                  targetVMAF:
+                    description: |-
+                      TargetVMAF chooses the crf for each file, instead of the same one for all. It
+                      encodes short samples of the video with several values, and takes the highest
+                      that still reaches the score. The rules in crf are where it starts, and what it
+                      uses if it cannot measure, as for HDR videos.
+                    properties:
+                      maxCRF:
+                        description: MaxCRF is the lowest quality that may be used,
+                          also if the score allows more.
+                        format: int32
+                        maximum: 63
+                        minimum: 1
+                        type: integer
+                      minCRF:
+                        description: MinCRF is the best quality that may be used,
+                          also if the score needs more.
+                        format: int32
+                        maximum: 63
+                        minimum: 1
+                        type: integer
+                      score:
+                        description: Score that the samples must reach on average.
+                          100 is the same as the original.
+                        format: int32
+                        maximum: 99
+                        minimum: 50
+                        type: integer
+                    required:
+                    - maxCRF
+                    - minCRF
+                    - score
+                    type: object
+                    x-kubernetes-validations:
+                    - message: minCRF must not be higher than maxCRF
+                      rule: self.minCRF <= self.maxCRF
                   vp9:
                     description: |-
                       VP9 makes VP9 videos, for devices that play VP9 but not AV1. For everything
@@ -1168,6 +1204,16 @@ spec:
                 - message: 'the deinterlace block needs interlaced: Deinterlace'
                   rule: '!has(self.deinterlace) || (has(self.interlaced) && self.interlaced
                     == ''Deinterlace'')'
+                - message: 'targetVMAF needs an encoder with a crf: x265, svtav1,
+                    x264 or vp9'
+                  rule: '!has(self.targetVMAF) || has(self.x265) || has(self.svtav1)
+                    || has(self.x264) || has(self.vp9)'
+                - message: targetVMAF.maxCRF must be at most 51 with x265 and x264
+                  rule: '!has(self.targetVMAF) || !(has(self.x265) || has(self.x264))
+                    || self.targetVMAF.maxCRF <= 51'
+                - message: targetVMAF does not work with svtav1.filmGrain, because
+                    VMAF takes new grain for damage
+                  rule: '!has(self.targetVMAF) || !has(self.svtav1) || !has(self.svtav1.filmGrain)'
             required:
             - container
             - video

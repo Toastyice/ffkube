@@ -179,6 +179,9 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || has(self.ffv1) || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p10le')",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
 // +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p')",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
 // +kubebuilder:validation:XValidation:rule="!has(self.deinterlace) || (has(self.interlaced) && self.interlaced == 'Deinterlace')",message="the deinterlace block needs interlaced: Deinterlace"
+// +kubebuilder:validation:XValidation:rule="!has(self.targetVMAF) || has(self.x265) || has(self.svtav1) || has(self.x264) || has(self.vp9)",message="targetVMAF needs an encoder with a crf: x265, svtav1, x264 or vp9"
+// +kubebuilder:validation:XValidation:rule="!has(self.targetVMAF) || !(has(self.x265) || has(self.x264)) || self.targetVMAF.maxCRF <= 51",message="targetVMAF.maxCRF must be at most 51 with x265 and x264"
+// +kubebuilder:validation:XValidation:rule="!has(self.targetVMAF) || !has(self.svtav1) || !has(self.svtav1.filmGrain)",message="targetVMAF does not work with svtav1.filmGrain, because VMAF takes new grain for damage"
 type VideoSpec struct {
 	// PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit). It is required with
 	// x265, svtav1, x264 and vp9. The others decide it themselves.
@@ -204,6 +207,12 @@ type VideoSpec struct {
 	// Deinterlace has details that rarely need a change. It is only allowed with
 	// interlaced: Deinterlace.
 	Deinterlace *DeinterlaceSpec `json:"deinterlace,omitempty"`
+
+	// TargetVMAF chooses the crf for each file, instead of the same one for all. It
+	// encodes short samples of the video with several values, and takes the highest
+	// that still reaches the score. The rules in crf are where it starts, and what it
+	// uses if it cannot measure, as for HDR videos.
+	TargetVMAF *TargetVMAFSpec `json:"targetVMAF,omitempty"`
 
 	// Exactly one encoder block must be set. X265 makes H.265 videos.
 	X265 *X265Spec `json:"x265,omitempty"`
@@ -276,6 +285,24 @@ const (
 	DeinterlaceW3fdif DeinterlaceFilter = "w3fdif"
 	DeinterlaceEstdif DeinterlaceFilter = "estdif"
 )
+
+// TargetVMAFSpec says how good the video must look, and how far the crf may go. The
+// limits matter: VMAF was made for films, and can be wrong about a video.
+// +kubebuilder:validation:XValidation:rule="self.minCRF <= self.maxCRF",message="minCRF must not be higher than maxCRF"
+type TargetVMAFSpec struct {
+	// Score that the samples must reach on average. 100 is the same as the original.
+	// +kubebuilder:validation:Minimum=50
+	// +kubebuilder:validation:Maximum=99
+	Score int32 `json:"score"`
+	// MinCRF is the best quality that may be used, also if the score needs more.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=63
+	MinCRF int32 `json:"minCRF"`
+	// MaxCRF is the lowest quality that may be used, also if the score allows more.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=63
+	MaxCRF int32 `json:"maxCRF"`
+}
 
 // CRFRule sets the quality for videos of at least MinWidth. How far Value may
 // go depends on the encoder.

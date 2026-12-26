@@ -391,6 +391,7 @@ func (r *TranscodeReconciler) finish(ctx context.Context, t *v1alpha1.Transcode,
 		st.VideoKept, st.Warnings = res.VideoKept, res.Warnings
 		st.SourceVideo, st.OutputVideo = res.SourceVideo, res.OutputVideo
 		st.Frames, st.AverageFPS = res.Frames, int32(math.Round(res.AverageFPS))
+		st.CRF = res.CRF
 		if v := res.VMAF; v != nil {
 			st.VMAF, st.VMAFLow = fmt.Sprintf("%.1f", v.Mean), fmt.Sprintf("%.1f", v.Low)
 		}

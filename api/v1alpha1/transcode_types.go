@@ -30,6 +30,7 @@ const JobFinalizer = Group + "/job"
 // +kubebuilder:printcolumn:name="Result",type=string,priority=1,JSONPath=`.status.outputVideo`
 // +kubebuilder:printcolumn:name="Duration",type=string,priority=1,JSONPath=`.status.duration`
 // +kubebuilder:printcolumn:name="Average FPS",type=integer,priority=1,JSONPath=`.status.averageFps`
+// +kubebuilder:printcolumn:name="CRF",type=integer,priority=1,JSONPath=`.status.crf`
 // +kubebuilder:printcolumn:name="VMAF",type=string,priority=1,JSONPath=`.status.vmaf`
 // +kubebuilder:printcolumn:name="Age",type=date,priority=1,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:printcolumn:name="Message",type=string,priority=1,JSONPath=`.status.message`
@@ -109,6 +110,8 @@ type TranscodeStatus struct {
 	Frames int64 `json:"frames,omitempty"`
 	// AverageFPS is the encoding speed in frames per second.
 	AverageFPS int32 `json:"averageFps,omitempty"`
+	// CRF is what targetVMAF of the profile led to for this file.
+	CRF int32 `json:"crf,omitempty"`
 	// VMAF is the average likeness to the original, from 0 to 100. It is
 	// text, because Kubernetes advises against fractions in numbers.
 	VMAF string `json:"vmaf,omitempty"`
@@ -120,7 +123,7 @@ type TranscodeStatus struct {
 // one keeps only progressPercent.
 type TranscodeProgress struct {
 	ProgressPercent int32 `json:"progressPercent,omitempty"`
-	// Stage is Checking, Encoding or Copying, Verifying, Scoring or Publishing.
+	// Stage is Checking, Sampling, Encoding or Copying, Verifying, Scoring or Publishing.
 	Stage string `json:"stage,omitempty"`
 	// FPS is how many frames per second were encoded so far, on average.
 	FPS int32 `json:"fps,omitempty"`

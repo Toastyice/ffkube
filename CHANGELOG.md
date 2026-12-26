@@ -9,6 +9,8 @@ without the `v`, the version of the Helm chart.
 ## Unreleased
 
 - Every release has the complete source code of the ffmpeg in its image, as its license asks
+- `targetVMAF` in a profile chooses the `crf` for each file, by encoding short samples and measuring how
+  close they look to the original. Read [its limits](docs/profiles.md#a-crf-for-each-file) first, above all for anime
 - Libraries can be on different shares, with `media.moreClaims` in the chart and `claim` in the library
 - Libraries can start conversions only at certain times, such as at night, with `schedule`
 - An example of an alert for failed files, and how to send it to ntfy or by email

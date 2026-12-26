@@ -16,6 +16,7 @@ profile, with a comment for each. The other encoders have examples of their own:
 - [HDR](#hdr)
 - [Interlaced video](#interlaced-video)
 - [Checks and quality](#checks-and-quality)
+- [A crf for each file](#a-crf-for-each-file)
 - [CPU and memory](#cpu-and-memory)
 
 ## Encoders
@@ -475,6 +476,35 @@ The status then has `vmaf`, the average from 0 to 100, and `vmafLow`, which all
 but the worst 1% of frames reach. The score never changes what happens to a
 file. VMAF was made for films, so for anime use it to compare settings. If a video
 is scaled down, it is compared with the scaled-down original.
+
+## A crf for each file
+
+The same `crf` is too good for some files and not good enough for others. With `targetVMAF`, ffkube chooses it
+for each file:
+
+```yaml
+  video:
+    targetVMAF: { score: 95, minCRF: 17, maxCRF: 24 }
+    x265:
+      crf: [{ minWidth: 0, value: 20 }]    # where the search starts
+```
+
+Before the encoding, it converts 8 to 20 samples of 4 seconds from all parts of the video with several `crf` values
+between the limits. It takes the highest one whose samples reach the score on average.
+`kubectl get transcodes -o wide` shows the result in the column `CRF`.
+
+- **Choose the limits with care.** They protect you where VMAF is wrong. Good ones are a few steps around the `crf`
+  that you would use without `targetVMAF`.
+- **VMAF is too kind to anime.** In a test with one hand-drawn film, x265 and `tune: animation`, a dark scene still
+  had a score of 95 with `crf: 30`, although its fine texture was gone. With `crf: 22` it was nearly as good as the
+  original, and VMAF gave only 1.5 points more. For anime, use a score of 96 or 97 and a low `maxCRF`, such as 23, and
+  look at the results.
+- In tests with two films, the samples were within one point of the whole file. One step of the `crf` is about one point.
+- It takes extra time: up to 80 seconds of video for each value, and often 3 to 5 values. That is about 15% more for an
+  episode of 24 minutes, and less for a film.
+- If even `minCRF` does not reach the score, it is used, with a warning. If nothing can be measured, the file gets the `crf`
+  from the rules, also with a warning. This is always so for HDR videos, because VMAF was not made for them.
+- It works with `x265`, `svtav1`, `x264` and `vp9`, but not with `filmGrain`. The report mode does not measure anything.
 
 ## CPU and memory
 

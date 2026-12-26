@@ -373,7 +373,7 @@ func (c *cluster) end(p *corev1.Pod, exit int32, report convert.Report, conditio
 
 var success = convert.Report{Result: &convert.Result{Action: "converted", Output: "x.mkv", OutputBytes: 1, SavedPercent: 61.7,
 	SourceVideo: "h264 1920x1080", OutputVideo: "hevc 1920x1080", Seconds: 3600.4, Frames: 34000, AverageFPS: 9.6,
-	VMAF: &convert.Score{Mean: 95.12, Low: 88.36}}}
+	CRF: 23, VMAF: &convert.Score{Mean: 95.12, Low: 88.36}}}
 
 // removeTerminating finishes what a kubelet would do for deleted pods.
 func (c *cluster) removeTerminating() {
@@ -443,7 +443,7 @@ func TestQueue(t *testing.T) {
 	t.Log("a success frees the node for the next anime file, then gameplay")
 	c.end(c.pod("ep1.mkv"), 0, success)
 	c.wantPhases("ep1.mkv=Succeeded ep2.mkv=Running ep3.mkv=Running ep4.mkv=Running game.mp4=Pending")
-	if s := c.bySource()["ep1.mkv"].Status; s.SavedPercent != 61 || s.File != "ep1.mkv" || s.VMAF != "95.1" || s.VMAFLow != "88.4" || s.Output != "x.mkv" || s.CompletionTime == nil ||
+	if s := c.bySource()["ep1.mkv"].Status; s.SavedPercent != 61 || s.File != "ep1.mkv" || s.CRF != 23 || s.VMAF != "95.1" || s.VMAFLow != "88.4" || s.Output != "x.mkv" || s.CompletionTime == nil ||
 		s.SourceVideo != "h264 1920x1080" || s.OutputVideo != "hevc 1920x1080" || s.AverageFPS != 10 || s.Frames != 34000 ||
 		s.Duration == nil || s.Duration.Duration != time.Hour {
 		t.Errorf("%+v", s)

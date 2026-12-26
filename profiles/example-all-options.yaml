@@ -43,6 +43,10 @@ spec:
       filter: bwdif               # bwdif (default), yadif, w3fdif, estdif (much slower)
       output: SameRate            # SameRate (default), DoubleRate (smooth, for sport),
                                   # RestoreFilm (films on NTSC DVDs)
+    targetVMAF:                   # chooses the crf for each file by encoding short samples; the
+      score: 95                   # rules in crf are then only the start. Read docs/profiles.md first
+      minCRF: 17                  # never better than this
+      maxCRF: 24                  # never worse than this
 
     x265:
       preset: slow                # ultrafast, superfast, veryfast, faster, fast, medium,

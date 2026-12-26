@@ -89,6 +89,7 @@ type Result struct {
 	Seconds    float64  `json:"seconds"`
 	Frames     int64    `json:"frames,omitempty"` // 0 if nothing was encoded
 	AverageFPS float64  `json:"averageFps,omitempty"`
+	CRF        int32    `json:"crf,omitempty"`  // 0 if the profile alone decided
 	VMAF       *Score   `json:"vmaf,omitempty"` // nil if not measured
 	Dropped    []string `json:"dropped,omitempty"`
 	Warnings   []string `json:"warnings,omitempty"`
@@ -272,18 +273,15 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 			return nil, err
 		}
 		defer os.RemoveAll(scratch)
+		if pl, err = c.applyTarget(ctx, scratch, info, tracks, pl, &req.Profile.Spec, st); err != nil {
+			return nil, err
+		}
 		encoded, err = c.encode(ctx, scratch, info, tracks, pl, &req.Profile.Spec, st)
 		if err != nil {
 			return nil, proresHint(err, pl, &req.Profile.Spec, tracks)
 		}
-		if v := req.Profile.Spec.Verify.VMAF; v != nil && !st.VideoKept {
-			st.VMAF, err = c.score(ctx, scratch, info, tracks, pl, encoded, st.Frames, v.EveryNthFrame)
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			} else if err != nil {
-				// The file is verified; a missing score is no reason to lose it.
-				st.Warnings = append(st.Warnings, fmt.Sprintf("VMAF was not measured: %.200s", err))
-			}
+		if err := c.scoreResult(ctx, scratch, info, tracks, pl, encoded, req.Profile.Spec.Verify.VMAF, st); err != nil {
+			return nil, err
 		}
 	}
 
@@ -367,7 +365,7 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 		return "", err
 	}
 	c.Log.Info("keeping the original video", "reason", reason)
-	st.VideoKept = true
+	st.VideoKept, st.CRF = true, 0
 	st.Warnings = append(st.Warnings, reason+"; kept the original video")
 	out = filepath.Join(scratch, "remuxed"+pl.Extension())
 	_, err = c.runAndVerify(ctx, info, src, pl.KeepVideo(reason), spec, out, st)

@@ -420,8 +420,9 @@ func (p *Plan) Args(input, output string) []string {
 
 // ScoreArgs compares the encoded file with its source and writes the VMAF score
 // of every nth frame to table. Both videos must have the same number of frames:
-// they are paired by number, because the two containers round times differently.
-func (p *Plan) ScoreArgs(input, encoded, table string, nth int32, threads int) []string {
+// they are paired by number, because the two containers round times differently. If
+// encoded is a sample, part says of what.
+func (p *Plan) ScoreArgs(input string, part Part, encoded, table string, nth int32, threads int) []string {
 	const oneByOne = "settb=1/1000,setpts=N*1000"
 	// The source gets the size and format of the result, as when encoding.
 	source := "format=" + p.PixelFormat + "," + oneByOne
@@ -430,10 +431,11 @@ func (p *Plan) ScoreArgs(input, encoded, table string, nth int32, threads int) [
 	}
 	graph := fmt.Sprintf("[0:v:0]format=%s,%s[new];[1:%d]%s[old];[new][old]libvmaf=n_threads=%d:n_subsample=%d:log_fmt=csv:log_path=%s",
 		p.PixelFormat, oneByOne, p.Video().Source.Index, source, max(threads, 1), nth, escapeFilter(table))
-	return []string{"-hide_banner", "-nostdin", "-v", "warning", "-nostats", "-progress", "pipe:1",
-		"-protocol_whitelist", "file", "-i", "file:" + encoded,
-		"-protocol_whitelist", "file", "-i", "file:" + input,
-		"-filter_complex", graph, "-fps_mode", "passthrough", "-f", "null", "-"}
+	args := []string{"-hide_banner", "-nostdin", "-v", "warning", "-nostats", "-progress", "pipe:1",
+		"-protocol_whitelist", "file", "-i", "file:" + encoded, "-protocol_whitelist", "file"}
+	args = append(args, part.args()...)
+	return append(args, "-i", "file:"+input,
+		"-filter_complex", graph, "-fps_mode", "passthrough", "-f", "null", "-")
 }
 
 // escapeFilter quotes a value for ffmpeg, which reads it twice: as part of the
