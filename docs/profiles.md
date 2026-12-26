@@ -221,8 +221,9 @@ where it is, if
 - it has frames that players do not show, for example because it was trimmed without encoding
 - it has a pixel format that FFV1 would store differently, such as 8-bit RGB
 
-`video.copy` keeps such files as they are. The proof has a limit: some damage, above all in H.265,
-is decoded without any message. The result then has the same wrong pixels as the original.
+`video.copy` keeps such files as they are. The proof has a limit: H.264 and H.265 have no
+checksums, so some damage is decoded without any message. In a test with small damage in H.264,
+ffmpeg missed about one in eight. The result then has the same wrong pixels as the original.
 
 `pixelFormat`, `maxWidth`, `interlaced` and `vmaf` are not allowed, because nothing may change.
 Interlaced videos stay interlaced and keep their label. HDR10 needs `hdr: Keep`, as with the other encoders.

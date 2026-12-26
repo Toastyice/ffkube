@@ -178,7 +178,8 @@ func joined(t *testing.T, first, second string) *env {
 	return ffv1Env(t, "c.ts", "-framerate", "24", "-i", whole, "-c", "copy")
 }
 
-// damaged overwrites a few places of the video data.
+// damaged overwrites several places of the video data. ffmpeg misses about one in eight
+// in H.264, and not the same ones on amd64 and arm64, so one place is not enough.
 func damaged(t *testing.T, name string, args ...string) *env {
 	t.Helper()
 	e := ffv1Env(t, name, append([]string{"-f", "lavfi", "-i", noisy}, args...)...)
@@ -189,7 +190,7 @@ func damaged(t *testing.T, name string, args ...string) *env {
 func scramble(path string) {
 	data, err := os.ReadFile(path)
 	must(err)
-	for _, at := range []int{3, 5, 7} {
+	for at := 2; at < 10; at++ {
 		for i := range 200 {
 			data[len(data)*at/10+i] ^= byte(i*37 + 91)
 		}
