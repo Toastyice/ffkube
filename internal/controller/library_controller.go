@@ -106,6 +106,10 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if err != nil {
 		return "InvalidExclude", err.Error(), nil
 	}
+	open, err := mayStart(&lib.Spec, time.Now())
+	if err != nil {
+		return "InvalidSchedule", err.Error(), nil
+	}
 	root, spec := filepath.Join(r.Options.MediaRoot, lib.Spec.InputPath), lib.Spec.DeepCopy() // a stuck scan may outlive lib
 	found, err := r.share.run(ctx, func(ctx context.Context, step func()) (*scanned, error) {
 		return scan(ctx, root, spec, exclude, time.Now(), step)
@@ -125,6 +129,9 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	message = "scanning"
 	if lib.Spec.Mode == v1alpha1.ModeReport {
 		message = "only reporting, no file is changed"
+	} else if !open {
+		// Not in each Transcode: thousands would change with every window.
+		message = "scanning, conversions start again " + nextStart(&lib.Spec, time.Now()).Format("Monday 15:04 MST")
 	}
 	return "Scanning", message + found.message(), nil
 }

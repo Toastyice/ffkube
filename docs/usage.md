@@ -4,6 +4,7 @@
 - [See what would happen first](#see-what-would-happen-first)
 - [Folders](#folders)
 - [Which files are picked up](#which-files-are-picked-up)
+- [Only at certain times](#only-at-certain-times)
 - [Trash](#trash)
 - [Statistics and metrics](#statistics-and-metrics)
 - [Try the converter alone](#try-the-converter-alone)
@@ -81,6 +82,24 @@ These files stay in the input folder. Files that wait in the queue leave it when
 them; running conversions finish. `kubectl get medialibraries` shows how many were left out. To move
 files to the output without converting them, use
 [skip](profiles.md#files-that-need-no-conversion) in the profile.
+
+## Only at certain times
+
+By default a conversion starts whenever a node is free. A library can limit that, such as to nights and weekends:
+
+```yaml
+spec:
+  schedule:
+    timeZone: Europe/Berlin
+    windows:
+      - { start: "22:00", end: "06:00" }
+      - { days: [Saturday, Sunday], start: "00:00", end: "24:00" }
+```
+
+- A window whose `end` is earlier than its `start` ends on the next day. `days` are the days on which it starts.
+- Only the start is limited. **A conversion that runs is finished**, which can be hours after the window ends.
+- Files are still found and queued at any time, and reports run at any time.
+- `kubectl get medialibraries` shows when conversions start again.
 
 ## Trash
 

@@ -14,6 +14,9 @@ spec:
   exclude: [Extras, "*-sample.*"]   # names of files or folders, or paths like "Old/**"
   # minSize: 50Mi            # ignore smaller files
   # minAge: 24h              # ignore files that were changed more recently
+  # schedule:                # start conversions only at these times
+  #   timeZone: Europe/Berlin
+  #   windows: [{ start: "22:00", end: "06:00" }]
   priority: 10                  # before gameplay
 ---
 apiVersion: ffkube.io/v1alpha1

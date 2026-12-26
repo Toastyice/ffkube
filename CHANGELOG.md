@@ -9,6 +9,7 @@ without the `v`, the version of the Helm chart.
 ## Unreleased
 
 - Every release has the complete source code of the ffmpeg in its image, as its license asks
+- Libraries can start conversions only at certain times, such as at night, with `schedule`
 - An example of an alert for failed files, and how to send it to ntfy or by email
 - Images for arm64, with the same versions of ffmpeg and its encoders
 - Fixed: if Kubernetes refused the Job of one file, for example because of a policy or a quota, the

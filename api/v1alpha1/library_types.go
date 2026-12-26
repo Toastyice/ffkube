@@ -82,9 +82,42 @@ type MediaLibrarySpec struct {
 	// +kubebuilder:validation:Type=string
 	// +kubebuilder:validation:Pattern=`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`
 	SettleTime metav1.Duration `json:"settleTime,omitempty"`
+	// Schedule limits when conversions start. Without it, they start at any time.
+	Schedule *Schedule `json:"schedule,omitempty"`
 	// Suspend stops scanning and starting. Running conversions finish.
 	Suspend bool `json:"suspend,omitempty"`
 }
+
+// Schedule has the times at which conversions may start. One that runs is finished,
+// also after the end of a window. Reports start at any time.
+type Schedule struct {
+	// TimeZone of all windows, such as Europe/Berlin or UTC.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	TimeZone string `json:"timeZone"`
+	// Windows may overlap.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	// +listType=atomic
+	Windows []TimeWindow `json:"windows"`
+}
+
+// +kubebuilder:validation:XValidation:rule="self.start != self.end",message="start and end must differ; a whole day is 00:00 to 24:00"
+type TimeWindow struct {
+	// Days on which the window starts. Without any, it is every day.
+	// +kubebuilder:validation:MaxItems=7
+	// +listType=set
+	Days []Weekday `json:"days,omitempty"`
+	// Start is a time like 22:00.
+	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]$`
+	Start string `json:"start"`
+	// End is on the next day if it is earlier than start.
+	// +kubebuilder:validation:Pattern=`^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$`
+	End string `json:"end"`
+}
+
+// +kubebuilder:validation:Enum=Monday;Tuesday;Wednesday;Thursday;Friday;Saturday;Sunday
+type Weekday string
 
 // +kubebuilder:validation:Enum=Report;Convert
 type LibraryMode string

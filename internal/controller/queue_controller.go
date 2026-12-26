@@ -90,6 +90,9 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		if prof == nil || checkPaths(&lib.Spec) != nil || checkOverlap(lib, libs.Items) != nil || heldBack(t, lib) != "" || started[resultOf(t, lib)] {
 			continue
 		}
+		if ok, err := mayStart(&lib.Spec, now); err != nil || !ok {
+			continue
+		}
 		// A quota refuses every file. One try per library and pass is enough to
 		// reach the next file, without a request for each of thousands.
 		if refused[t.Spec.Library] || r.Refused.paused(t.UID, now) {
