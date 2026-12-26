@@ -18,10 +18,19 @@ type TranscodeProfile struct {
 	Spec TranscodeProfileSpec `json:"spec"`
 }
 
+// +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.skip)",message="skip has no use with video.copy, which never encodes the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf) && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent == 0))",message="verify.vmaf and verify.minSavingPercent have no use with video.copy, which never encodes the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.video.ffv1) || self.container == 'mkv'",message="video.ffv1 needs container mkv"
+// +kubebuilder:validation:XValidation:rule="!has(self.video.ffv1) || !has(self.verify) || !has(self.verify.vmaf)",message="verify.vmaf has no use with video.ffv1, which is lossless"
+// +kubebuilder:validation:XValidation:rule="!has(self.video.prores) || self.container != 'mp4'",message="video.prores needs container mov or mkv"
+// +kubebuilder:validation:XValidation:rule="!(has(self.video.ffv1) || has(self.video.prores)) || (has(self.resources) && has(self.resources.scratch))",message="video.ffv1 and video.prores need resources.scratch, because their results can be many times larger than the source"
+// +kubebuilder:validation:XValidation:rule="self.container != 'mov' || !(has(self.video.svtav1) || has(self.video.vp9))",message="container mov cannot store the videos of svtav1 and vp9"
+// +kubebuilder:validation:XValidation:rule="self.container != 'mp4' || !has(self.audio) || !((has(self.audio.convertLossless) && self.audio.convertLossless.codec == 'pcm') || (has(self.audio.convertLossy) && self.audio.convertLossy.codec == 'pcm'))",message="audio codec pcm needs container mov or mkv"
 type TranscodeProfileSpec struct {
 	// Container is the file format of the output. mkv stores nearly everything.
 	// mp4 plays on more devices, but has no picture subtitles, fonts or styled
-	// subtitles, and not every kind of audio.
+	// subtitles, and not every kind of audio. mov is for editing programs, and has
+	// the same limits, but stores uncompressed audio.
 	Container Container `json:"container"`
 	// Skip selects files that are moved to the output unchanged.
 	Skip *SkipRule `json:"skip,omitempty"`
@@ -36,8 +45,8 @@ type TranscodeProfileSpec struct {
 	Resources ResourcesSpec `json:"resources,omitempty"`
 }
 
-// ResourcesSpec works as for any container. Local disk is not listed, because
-// it follows from the size of each file.
+// ResourcesSpec works as for any container, except for the local disk.
+// +kubebuilder:validation:XValidation:rule="!has(self.scratch) || quantity(string(self.scratch)).compareTo(quantity('1Gi')) >= 0",message="scratch must be at least 1Gi; is the unit missing?"
 // +kubebuilder:validation:XValidation:rule="!has(self.requests) || !has(self.limits) || !has(self.requests.cpu) || !has(self.limits.cpu) || quantity(string(self.requests.cpu)).compareTo(quantity(string(self.limits.cpu))) <= 0",message="requests.cpu must not be higher than limits.cpu"
 // +kubebuilder:validation:XValidation:rule="!has(self.requests) || !has(self.limits) || !has(self.requests.memory) || !has(self.limits.memory) || quantity(string(self.requests.memory)).compareTo(quantity(string(self.limits.memory))) <= 0",message="requests.memory must not be higher than limits.memory"
 type ResourcesSpec struct {
@@ -47,6 +56,12 @@ type ResourcesSpec struct {
 	// Limits are the most it may use. Without a CPU limit it uses all idle cores.
 	// Above the memory limit it is stopped.
 	Limits ResourceAmounts `json:"limits,omitempty"`
+	// Scratch is the local disk for the result of one file, until it is checked
+	// and copied to the share. Only workers with this much convert the file, and
+	// a result that would need more is refused. Unset, it follows from the size of
+	// each source. ffv1 and prores need it, because their results can be many times
+	// larger than the source.
+	Scratch *resource.Quantity `json:"scratch,omitempty"`
 }
 
 // +kubebuilder:validation:XValidation:rule="!has(self.cpu) || sign(quantity(string(self.cpu))) > 0",message="cpu must be more than 0"
@@ -56,12 +71,13 @@ type ResourceAmounts struct {
 	Memory *resource.Quantity `json:"memory,omitempty"`
 }
 
-// +kubebuilder:validation:Enum=mkv;mp4
+// +kubebuilder:validation:Enum=mkv;mp4;mov
 type Container string
 
 const (
 	ContainerMKV Container = "mkv"
 	ContainerMP4 Container = "mp4"
+	ContainerMOV Container = "mov"
 )
 
 // SkipRule matches when the video codec is listed and the file is smaller
@@ -75,14 +91,18 @@ type SkipRule struct {
 // VideoSpec has settings for every encoder, and one block for the encoder
 // itself. Options that only one encoder knows, and numbers that mean something
 // else in each of them, belong in that block.
-// +kubebuilder:validation:XValidation:rule="[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9)].exists_one(set, set)",message="exactly one encoder block (x265, svtav1, x264 or vp9) is required"
-// +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || self.pixelFormat == 'yuv420p10le'",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
-// +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || self.pixelFormat == 'yuv420p'",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
+// +kubebuilder:validation:XValidation:rule="[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9), has(self.copy), has(self.ffv1), has(self.prores)].exists_one(set, set)",message="exactly one encoder block (x265, svtav1, x264, vp9, copy, ffv1 or prores) is required"
+// +kubebuilder:validation:XValidation:rule="has(self.pixelFormat) == (has(self.x265) || has(self.svtav1) || has(self.x264) || has(self.vp9))",message="pixelFormat is required with x265, svtav1, x264 and vp9, and not allowed with copy, ffv1 and prores"
+// +kubebuilder:validation:XValidation:rule="!has(self.copy) || !(has(self.maxWidth) || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))",message="maxWidth, hdr, interlaced and deinterlace are not allowed with copy, which does not change the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
+// +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || has(self.ffv1) || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p10le')",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
+// +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p')",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
 // +kubebuilder:validation:XValidation:rule="!has(self.deinterlace) || (has(self.interlaced) && self.interlaced == 'Deinterlace')",message="the deinterlace block needs interlaced: Deinterlace"
 type VideoSpec struct {
-	// PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit).
+	// PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit). It is required with
+	// x265, svtav1, x264 and vp9. The others decide it themselves.
 	// +kubebuilder:validation:Enum=yuv420p;yuv420p10le
-	PixelFormat string `json:"pixelFormat"`
+	PixelFormat string `json:"pixelFormat,omitempty"`
 	// MaxWidth scales wider videos down. Smaller videos are never enlarged.
 	// +kubebuilder:validation:Minimum=2
 	// +kubebuilder:validation:MultipleOf=2
@@ -116,6 +136,15 @@ type VideoSpec struct {
 	// VP9 makes VP9 videos, for devices that play VP9 but not AV1. For everything
 	// else AV1 is usually the better choice, and its encoder was faster in tests.
 	VP9 *VP9Spec `json:"vp9,omitempty"`
+	// Copy keeps the video exactly as it is, and only changes the container, the
+	// audio and the subtitles: "copy: {}".
+	Copy *CopySpec `json:"copy,omitempty"`
+	// FFV1 makes lossless videos for archives: "ffv1: {}". They are many times
+	// larger than H.264 or H.265, and few players know them.
+	FFV1 *FFV1Spec `json:"ffv1,omitempty"`
+	// ProRes makes videos for editing programs. They are many times larger than
+	// H.264 or H.265.
+	ProRes *ProResSpec `json:"prores,omitempty"`
 }
 
 // +kubebuilder:validation:Enum=Refuse;Keep

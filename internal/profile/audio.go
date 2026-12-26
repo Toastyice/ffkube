@@ -42,21 +42,30 @@ func validateAudio(a *v1alpha1.AudioSpec, bad func(string, ...any)) {
 }
 
 func validateAudioEncode(field string, e *v1alpha1.AudioEncodeSpec, bad func(string, ...any)) {
-	if !slices.Contains([]string{"aac", "opus", "ac3", "eac3", "flac"}, e.Codec) {
-		bad(field + ".codec: must be aac, opus, ac3, eac3 or flac")
+	if !slices.Contains([]string{"aac", "opus", "ac3", "eac3", "flac", "pcm"}, e.Codec) {
+		bad(field + ".codec: must be aac, opus, ac3, eac3, flac or pcm")
 	}
 	for name, rate := range map[string]string{"bitrate": e.Bitrate, "surroundBitrate": e.SurroundBitrate} {
 		if rate != "" && !bitrateRE.MatchString(rate) {
 			bad("%s.%s: must look like 192k", field, name)
 		}
 	}
-	if (e.Codec == "flac") != (e.Bitrate == "") {
-		bad(field + ".bitrate: is required, except for flac, which has none")
+	noBitrate := e.Codec == "flac" || e.Codec == "pcm"
+	if noBitrate != (e.Bitrate == "") {
+		bad(field + ".bitrate: is required, except for flac and pcm, which have none")
 	}
-	if e.SurroundBitrate != "" && (e.Codec == "flac" || e.MaxChannels == 2) {
-		bad(field + ".surroundBitrate: has no effect with flac or maxChannels 2")
+	if e.SurroundBitrate != "" && (noBitrate || e.MaxChannels == 2) {
+		bad(field + ".surroundBitrate: has no effect with flac, pcm or maxChannels 2")
 	}
 	if e.MaxChannels != 0 && e.MaxChannels != 2 && e.MaxChannels != 6 {
 		bad(field + ".maxChannels: must be 2 or 6")
 	}
+}
+
+// lossyRule returns what convertLossy makes of a track, or nil.
+func lossyRule(a *v1alpha1.AudioSpec) *v1alpha1.AudioEncodeSpec {
+	if a.ConvertLossy == nil {
+		return nil
+	}
+	return &a.ConvertLossy.AudioEncodeSpec
 }

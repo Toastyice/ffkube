@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -237,7 +238,7 @@ func TestProgressWithShortSubtitles(t *testing.T) {
 	const script = `for f in 0 36 72 144; do echo "frame=$f"; echo fps=12.0; echo out_time_us=1000; echo speed=0.01x; echo progress=continue; done`
 	var got []Progress
 	c := &Converter{FFmpeg: "sh", Log: slog.New(slog.DiscardHandler), Progress: func(p Progress) { got = append(got, p) }}
-	if _, err := c.runFFmpeg(t.Context(), StageEncoding, []string{"-c", script}, media.Track{Packets: 144, End: 6 * time.Second}); err != nil {
+	if _, err := c.runFFmpeg(t.Context(), StageEncoding, []string{"-c", script}, media.Track{Packets: 144, End: 6 * time.Second}, math.MaxInt64); err != nil {
 		t.Fatal(err)
 	}
 	want := []Progress{
@@ -269,7 +270,7 @@ func TestMessages(t *testing.T) {
 			var log strings.Builder
 			c := &Converter{FFmpeg: "sh", Log: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))}
 			args := append([]string{"-c", `printf '%s\n' "$@" >&2`, "sh"}, tt.lines...)
-			got, err := c.runFFmpeg(t.Context(), StageEncoding, args, media.Track{})
+			got, err := c.runFFmpeg(t.Context(), StageEncoding, args, media.Track{}, math.MaxInt64)
 			if err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, %v, want %q", got, err, tt.want)
 			}

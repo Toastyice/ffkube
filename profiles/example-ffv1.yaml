@@ -1,0 +1,30 @@
+# FFV1, a lossless format for archives, to copy from. The result has exactly the pixels
+# of the original, and ffkube proves that for every file before the original moves to the
+# trash. It is not installed with the other profiles. For everything that is not explained
+# here, see example-all-options.yaml.
+#
+# Use it for videos that are uncompressed or nearly so, such as captures from tape. Files
+# with H.264 or H.265 become many times larger and look no better.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-ffv1
+spec:
+  container: mkv                  # the only one for FFV1
+  skip:
+    codecs: [ffv1]                # already in the archive format; moved as they are
+    maxSize: 1Ti
+
+  video:
+    ffv1: {}                      # has no options, and pixelFormat is not allowed:
+                                  # the result keeps that of the original
+    hdr: Keep                     # HDR10; without it, such videos are refused
+
+  audio:                          # without this block, all tracks are copied
+    convertLossless:
+      codec: flac                 # smaller than PCM, and also lossless
+  subtitles: {}
+
+  resources:
+    scratch: 200Gi                # required: local disk for one result. It must have room for
+                                  # the largest one, and a node must have that much free

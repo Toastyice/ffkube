@@ -1,7 +1,8 @@
 # Every option a profile can have, to copy from. The values work together, but
 # they are examples and no recommendation. Most profiles need only a few of them,
-# see anime-h265.yaml. The other encoders are in example-av1.yaml, example-h264.yaml
-# and example-vp9.yaml. The examples are not installed with the other profiles.
+# see anime-h265.yaml. The other encoders are in example-av1.yaml, example-h264.yaml,
+# example-vp9.yaml and example-prores.yaml. The examples are not installed with the
+# other profiles.
 #
 # Required: container, video.pixelFormat, and x265 with preset and crf. Anything
 # else can be left out. For the same texts in the cluster:
@@ -11,7 +12,8 @@ kind: TranscodeProfile
 metadata:
   name: example-all-options
 spec:
-  container: mkv                  # mkv, or mp4: plays on more devices, but stores less
+  container: mkv                  # mkv, or mp4: plays on more devices, but stores less;
+                                  # or mov, for programs that edit videos
 
   # Move a file unchanged if it has one of these codecs and is smaller than this.
   skip:
@@ -55,7 +57,8 @@ spec:
     whenNoMatch: KeepAll          # if no track matches: KeepAll (default) or Fail
     convertLossless:              # FLAC, TrueHD, PCM and so on; other tracks are copied
       codec: opus                 # opus (best for its size), aac (plays almost everywhere),
-                                  # ac3, eac3 (receivers, at most 5.1), flac (lossless, no bitrate)
+                                  # ac3, eac3 (receivers, at most 5.1), flac (lossless, no bitrate),
+                                  # pcm (uncompressed, for editing, no bitrate, not in mp4)
       bitrate: 128k               # per track, not per channel
       surroundBitrate: 320k       # for more than two channels; default: bitrate
       maxChannels: 6              # 6 mixes 7.1 down to 5.1, 2 mixes to stereo; default: no change
@@ -77,7 +80,8 @@ spec:
   attachments: Keep               # fonts for styled subtitles: Keep (default) or Remove
 
   # For one conversion. What is left out comes from the operator (--cpu, --memory,
-  # --memory-limit). Local disk follows from the size of each file.
+  # --memory-limit). Local disk follows from the size of each file, unless scratch says
+  # how much; see example-prores.yaml.
   resources:
     requests:                     # kept free; only workers with this much convert the file
       cpu: 2                      # half a core: 500m or "0.5"

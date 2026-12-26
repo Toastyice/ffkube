@@ -74,6 +74,9 @@ func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tra
 		if err := checkHDR(want.Source, have); err != nil {
 			return fail("%s", err)
 		}
+		if err := checkProResColours(want, have); err != nil {
+			return fail("%s", err)
+		}
 		// Frames missing in the middle do not change the duration.
 		expected := pl.Frames(before.Packets)
 		if missing := expected - after.Packets; missing > 0 {
@@ -90,6 +93,9 @@ func checkVideo(pl *plan.Plan, have media.Stream) error {
 	if have.Width != pl.Width {
 		return fmt.Errorf("video is %d wide, expected %d", have.Width, pl.Width)
 	}
+	if pl.Unchanged && have.Height != pl.Height {
+		return fmt.Errorf("video is %d high, expected %d", have.Height, pl.Height)
+	}
 	if pl.Progressive && have.LabelledInterlaced() {
 		return fmt.Errorf("video is marked as interlaced (%s)", have.FieldOrder)
 	}
@@ -100,18 +106,20 @@ func checkVideo(pl *plan.Plan, have media.Stream) error {
 	return nil
 }
 
-// checkHDR compares what a screen needs to show an HDR10 video correctly.
+// checkHDR compares what a screen needs to show an HDR video correctly. Only a copied
+// video can have another kind than HDR10.
 func checkHDR(source, have media.Stream) error {
-	if source.HDR() != media.HDR10 {
+	kind := source.HDR()
+	if kind == "" {
 		return nil
 	}
-	if hdr := have.HDR(); hdr != media.HDR10 {
-		return fmt.Errorf("the video is no longer HDR10, but %q", hdr)
+	if hdr := have.HDR(); hdr != kind {
+		return fmt.Errorf("the video is no longer %s, but %q", kind, hdr)
 	}
 	for _, c := range []struct{ name, before, after string }{
 		{"primaries", source.Primaries, have.Primaries},
 		{"matrix", source.Matrix, have.Matrix},
-		{"range", source.Range, have.Range},
+		{"range", statedRange(source), statedRange(have)},
 	} {
 		if c.before != c.after {
 			return fmt.Errorf("colour %s changed from %q to %q", c.name, c.before, c.after)
@@ -127,6 +135,15 @@ func checkHDR(source, have media.Stream) error {
 		return fmt.Errorf("the light level changed from %d/%d to %d/%d", content, average, c, a)
 	}
 	return nil
+}
+
+// statedRange returns the limited range, tv, for a video that does not name one:
+// that is what players assume, and what encoders then write down.
+func statedRange(s media.Stream) string {
+	if s.Range == "" || s.Range == "unknown" {
+		return "tv"
+	}
+	return s.Range
 }
 
 func round(d time.Duration) time.Duration { return d.Round(10 * time.Millisecond) }

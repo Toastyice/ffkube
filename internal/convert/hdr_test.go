@@ -68,6 +68,13 @@ func TestHDR10IsKept(t *testing.T) {
 			vp9(s)
 			mp4(s)
 		}, true, 1000},
+		{"as prores", "film.mkv", hdr10Data, prores, true, 1000},
+		{"as prores from frames", "film.ts", hdr10Data, prores, true, 1000},
+		{"as prores in mkv", "film.mkv", hdr10Data, func(s *v1alpha1.TranscodeProfileSpec) {
+			prores(s)
+			toMKV(s)
+		}, true, 1000},
+		{"as prores without a light level", "film.mkv", strings.Replace(hdr10Data, "1000,400", "0,0", 1), prores, true, 0},
 		{"as vp9 in mp4 from frames", "film.ts", hdr10Data, func(s *v1alpha1.TranscodeProfileSpec) {
 			vp9(s)
 			mp4(s)

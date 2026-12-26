@@ -1,0 +1,105 @@
+package controller
+
+import (
+	"strings"
+	"testing"
+)
+
+// The modes that do not simply encode to a smaller file: copy, ffv1 and prores, and
+// what belongs to them.
+func TestModeRulesAgree(t *testing.T) {
+	const (
+		crf    = "crf: [{minWidth: 0, value: 20}]"
+		x265   = "pixelFormat: yuv420p, x265: {preset: slow, " + crf + "}"
+		x264   = "pixelFormat: yuv420p, x264: {preset: slow, " + crf + "}"
+		svtav1 = "pixelFormat: yuv420p, svtav1: {preset: 5, " + crf + "}"
+		vp9    = "pixelFormat: yuv420p, vp9: {speed: 2, " + crf + "}"
+		ffv1   = "ffv1: {}"
+		prores = "prores: {profile: HQ}"
+		disk   = "resources: {scratch: 100Gi}"
+	)
+	for _, tc := range []struct {
+		name, container, video, rest string
+		valid                        bool
+	}{
+		{"copy to mkv", "mkv", "copy: {}", "", true},
+		{"copy to mp4", "mp4", "copy: {}", "", true},
+		{"copy to mov", "mov", "copy: {}", "", true},
+		{"copy with everything that is allowed", "mkv", "copy: {}", "audio: {convertLossless: {codec: flac}}, subtitles: {whenUnsupported: Fail}, attachments: Remove, verify: {maxDurationDrift: 1s, minSavingPercent: 0}, " + disk, true},
+		{"copy with an option", "mkv", "copy: {fast: true}", "", false},
+		{"copy with a pixel format", "mkv", "copy: {}, pixelFormat: yuv420p", "", false},
+		{"copy with a width", "mkv", "copy: {}, maxWidth: 1920", "", false},
+		{"copy with hdr Keep", "mkv", "copy: {}, hdr: Keep", "", false},
+		{"copy with hdr Refuse", "mkv", "copy: {}, hdr: Refuse", "", false},
+		{"copy with interlaced Ignore", "mkv", "copy: {}, interlaced: Ignore", "", false},
+		{"copy with interlaced Refuse", "mkv", "copy: {}, interlaced: Refuse", "", false},
+		{"copy with deinterlace", "mkv", "copy: {}, interlaced: Deinterlace, deinterlace: {}", "", false},
+		{"copy with only the deinterlace block", "mkv", "copy: {}, deinterlace: {}", "", false},
+		{"copy with vmaf", "mkv", "copy: {}", "verify: {vmaf: {}}", false},
+		{"copy with a saving", "mkv", "copy: {}", "verify: {minSavingPercent: 1}", false},
+		{"copy with skip", "mkv", "copy: {}", "skip: {codecs: [hevc], maxSize: 1Gi}", false},
+		{"copy and x265", "mkv", "copy: {}, " + x265, "", false},
+		{"copy and ffv1", "mkv", "copy: {}, ffv1: {}", disk, false},
+
+		{"ffv1", "mkv", ffv1, disk, true},
+		{"ffv1 with everything that is allowed", "mkv", ffv1 + ", hdr: Keep, interlaced: Ignore", "skip: {codecs: [ffv1], maxSize: 1Gi}, verify: {minSavingPercent: 5}, " + disk, true},
+		{"ffv1 with hdr Refuse", "mkv", ffv1 + ", hdr: Refuse", disk, true},
+		{"ffv1 with an option", "mkv", "ffv1: {level: 3}", disk, false},
+		{"ffv1 without scratch", "mkv", ffv1, "", false},
+		{"ffv1 with other resources only", "mkv", ffv1, "resources: {requests: {cpu: 2}}", false},
+		{"ffv1 to mp4", "mp4", ffv1, disk, false},
+		{"ffv1 to mov", "mov", ffv1, disk, false},
+		{"ffv1 with a pixel format", "mkv", ffv1 + ", pixelFormat: yuv420p", disk, false},
+		{"ffv1 with a width", "mkv", ffv1 + ", maxWidth: 1920", disk, false},
+		{"ffv1 with interlaced Refuse", "mkv", ffv1 + ", interlaced: Refuse", disk, false},
+		{"ffv1 with interlaced Deinterlace", "mkv", ffv1 + ", interlaced: Deinterlace", disk, false},
+		{"ffv1 with deinterlace", "mkv", ffv1 + ", interlaced: Deinterlace, deinterlace: {}", disk, false},
+		{"ffv1 with vmaf", "mkv", ffv1, "verify: {vmaf: {}}, " + disk, false},
+
+		{"prores to mov", "mov", prores, disk, true},
+		{"prores to mkv", "mkv", prores, disk, true},
+		{"prores to mp4", "mp4", prores, disk, false},
+		{"prores Proxy", "mov", "prores: {profile: Proxy}", disk, true},
+		{"prores LT", "mov", "prores: {profile: LT}", disk, true},
+		{"prores Standard", "mov", "prores: {profile: Standard}", disk, true},
+		{"prores 4444", "mov", "prores: {profile: '4444'}", disk, false},
+		{"prores without a profile", "mov", "prores: {}", disk, false},
+		{"prores with everything that is allowed", "mov", prores + ", hdr: Keep, interlaced: Deinterlace, deinterlace: {filter: yadif}, maxWidth: 1920", "verify: {vmaf: {}, minSavingPercent: 5}, " + disk, true},
+		{"prores without scratch", "mov", prores, "", false},
+		{"prores with a pixel format", "mov", prores + ", pixelFormat: yuv420p10le", disk, false},
+		{"prores and ffv1", "mkv", prores + ", " + ffv1, disk, false},
+
+		{"x265 without a pixel format", "mkv", "x265: {preset: slow, " + crf + "}", "", false},
+		{"svtav1 without a pixel format", "mkv", "svtav1: {preset: 5, " + crf + "}", "", false},
+		{"x264 without a pixel format", "mkv", "x264: {preset: slow, " + crf + "}", "", false},
+		{"x264 with a profile, without a pixel format", "mkv", "x264: {preset: slow, profile: main, " + crf + "}", "", false},
+		{"vp9 without a pixel format", "mkv", "vp9: {speed: 2, " + crf + "}", "", false},
+		{"hdr Keep without a pixel format", "mkv", "hdr: Keep, x265: {preset: slow, " + crf + "}", "", false},
+
+		{"x265 to mov", "mov", x265, "", true},
+		{"x264 to mov", "mov", x264, "", true},
+		{"svtav1 to mov", "mov", svtav1, "", false},
+		{"vp9 to mov", "mov", vp9, "", false},
+
+		{"smallest scratch", "mkv", x265, "resources: {scratch: 1Gi}", true},
+		{"scratch as a number", "mkv", x265, "resources: {scratch: 1073741824}", true},
+		{"scratch below the minimum", "mkv", x265, "resources: {scratch: 1023Mi}", false},
+		{"scratch without a unit", "mkv", x265, "resources: {scratch: 100}", false},
+		{"negative scratch", "mkv", x265, "resources: {scratch: -5Gi}", false},
+
+		{"pcm", "mkv", x265, "audio: {convertLossless: {codec: pcm}}", true},
+		{"pcm in mov, also from lossy, in stereo", "mov", x265, "audio: {convertLossless: {codec: pcm}, convertLossy: {from: [aac], codec: pcm, maxChannels: 2}}", true},
+		{"lossless to pcm in mp4", "mp4", x265, "audio: {convertLossless: {codec: pcm}}", false},
+		{"lossy to pcm in mp4", "mp4", x265, "audio: {convertLossy: {from: [aac], codec: pcm}}", false},
+		{"aac in mp4", "mp4", x265, "audio: {convertLossless: {codec: aac, bitrate: 128k}, convertLossy: {from: [dts], codec: aac, bitrate: 128k}}", true},
+		{"pcm with a bitrate", "mkv", x265, "audio: {convertLossless: {codec: pcm, bitrate: 128k}}", false},
+		{"pcm with a surround bitrate", "mkv", x265, "audio: {convertLossless: {codec: pcm, surroundBitrate: 128k}}", false},
+		{"added stereo as pcm", "mkv", x265, "audio: {addStereo: {codec: pcm, bitrate: 160k}}", false},
+		{"the name of a kind of pcm", "mkv", x265, "audio: {convertLossless: {codec: pcm_s16le}}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := strings.TrimSuffix("container: "+tc.container+", video: {"+tc.video+"}, "+tc.rest, ", ")
+			rulesAgree(t, "apiVersion: ffkube.io/v1alpha1\nkind: TranscodeProfile\nmetadata: {name: rules, namespace: default}\nspec: {"+spec+"}\n", tc.valid)
+		})
+	}
+}

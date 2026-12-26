@@ -13,7 +13,7 @@ import (
 )
 
 func TestShippedProfilesAreValid(t *testing.T) {
-	for _, name := range []string{"anime-h265", "gameplay-h265", "example-all-options", "example-av1", "example-h264", "example-vp9"} {
+	for _, name := range []string{"anime-h265", "gameplay-h265", "example-all-options", "example-av1", "example-h264", "example-vp9", "example-prores", "example-ffv1", "example-copy"} {
 		p, err := Load("../../profiles/" + name + ".yaml")
 		if err != nil {
 			t.Fatal(err)
@@ -42,6 +42,10 @@ func TestExamplesHaveEveryOption(t *testing.T) {
 	all.Video.SVTAV1 = spec("example-av1").Video.SVTAV1
 	all.Video.X264 = spec("example-h264").Video.X264
 	all.Video.VP9 = spec("example-vp9").Video.VP9
+	// Blocks without options have nothing that could be unset.
+	all.Video.Copy, all.Video.FFV1 = &v1alpha1.CopySpec{}, &v1alpha1.FFV1Spec{}
+	prores := spec("example-prores")
+	all.Video.ProRes, all.Resources.Scratch = prores.Video.ProRes, prores.Resources.Scratch
 	for _, field := range unset(reflect.ValueOf(all), "spec") {
 		t.Errorf("%s is not in the examples", field)
 	}
@@ -51,6 +55,8 @@ func TestExamplesHaveEveryOption(t *testing.T) {
 // entry.
 func unset(v reflect.Value, path string) []string {
 	switch {
+	case v.Kind() == reflect.Struct && v.NumField() == 0:
+		return nil
 	case v.IsZero(), v.Kind() == reflect.Slice && v.Len() == 0:
 		return []string{path}
 	case v.Kind() == reflect.Pointer && v.Elem().Kind() == reflect.Struct:

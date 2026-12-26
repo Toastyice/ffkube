@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -20,9 +21,9 @@ type progressStatus struct {
 // set stores every value but logs at most every 10 seconds.
 func (p *progressStatus) set(now convert.Progress) {
 	p.now.Store(&now)
-	if now.Stage == convert.StageEncoding && time.Since(p.logged) >= 10*time.Second {
+	if (now.Stage == convert.StageEncoding || now.Stage == convert.StageCopying) && time.Since(p.logged) >= 10*time.Second {
 		p.logged = time.Now()
-		p.log.Info("encoding", "percent", now.Percent, "fps", now.FPS,
+		p.log.Info(strings.ToLower(now.Stage), "percent", now.Percent, "fps", now.FPS,
 			"remaining", time.Duration(now.RemainingSeconds)*time.Second)
 	}
 }

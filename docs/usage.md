@@ -115,7 +115,8 @@ Without `--keep-original`, the original moves to `.trash/<date>/`. Add
 
 - The four folders must be on the same filesystem and must not overlap.
 - Programs such as Sonarr must not scan the staging or trash folder.
-- `--scratch` needs room for one encoded file.
+- `--scratch` needs room for one encoded file. `--scratch-limit 100000000000` stops the
+  conversion if the result needs more than that many bytes; the original stays where it is.
 - After an interruption, run the same command again. A finished encode is
   published without encoding again.
 

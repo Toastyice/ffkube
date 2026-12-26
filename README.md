@@ -10,7 +10,8 @@ Converts your video library with ffmpeg on Kubernetes, one Job per file.
 
 ffkube watches folders on a network share. Each new file is converted to H.265, AV1, H.264 or
 VP9 on a free node, checked, and moved to the output folder. The original goes to the trash
-only after that.
+only after that. It can also make ProRes for editing or lossless FFV1 for archives, or change only
+the container.
 
 - **Uses the whole cluster:** one conversion per node, with idle CPU only
 - **Careful with originals:** compares length, tracks and codecs before anything is
@@ -19,7 +20,7 @@ only after that.
 - **Kubernetes only:** profiles and libraries are YAML that is checked when you apply it, and
   the queue is `kubectl get transcodes`; no database, no web interface
 - **More than video:** audio to Opus, AAC, AC-3 or FLAC, an additional stereo track, choice of
-  languages, HDR10, interlaced video, MKV or MP4
+  languages, HDR10, interlaced video, MKV, MP4 or MOV
 - **Visible results:** space saved per library, metrics and a Grafana dashboard
 
 ```
@@ -114,7 +115,8 @@ every field.
 ## Not supported
 
 - GPU encoding; it uses the CPU only
-- HLG, HDR10+ and Dolby Vision; such files are refused and stay where they are
+- encoding HLG, HDR10+ and Dolby Vision; such files are refused and stay where they are,
+  unless the profile only copies the video
 - arm64
 - splitting one file across several nodes, scripts and a web interface
 

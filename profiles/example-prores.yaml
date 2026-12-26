@@ -1,0 +1,33 @@
+# ProRes, for programs that edit videos. The files are many times larger than those of
+# the other encoders, so this is not for a collection of films to watch. All options
+# of ProRes are here. For everything outside of the prores block, see
+# example-all-options.yaml.
+#
+# It is not installed with the other profiles. Read "ProRes" in docs/profiles.md about
+# the disk space before you use it.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-prores
+spec:
+  container: mov                  # the usual one for editing; mkv works too, mp4 does not
+  skip:                           # moves these unchanged instead of encoding them again
+    codecs: [prores]
+    maxSize: 1Ti
+
+  video:                          # without pixelFormat: ProRes always gets 4:2:2 with 10 bits
+    prores:                       # instead of x265; a profile has exactly one encoder block
+      profile: Standard           # Proxy, LT, Standard or HQ, from small to large. One hour of
+                                  # 1080p with 25 pictures per second: up to 19, 41, 59 or 88 GB
+    hdr: Keep                     # HDR10 stays HDR10; default: Refuse
+    interlaced: Deinterlace       # or Refuse; with Ignore, the default, a file that is marked
+                                  # as interlaced is refused too
+
+  audio:                          # uncompressed sound, which every program for editing reads
+    convertLossless: { codec: pcm }
+    convertLossy: { from: [aac, ac3, eac3, dts, mp2, mp3, opus, vorbis], codec: pcm }
+  subtitles: {}
+
+  resources:
+    scratch: 150Gi                # required: local disk for one result. Only workers with this
+                                  # much convert the file, and a larger result is refused

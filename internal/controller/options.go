@@ -140,20 +140,33 @@ func reserved(n *corev1.Node) bool {
 	})
 }
 
-// scratchNeeded is the disk space a conversion asks for. The output is
-// normally smaller than the source.
-func scratchNeeded(sourceBytes int64) int64 { return sourceBytes + gib }
+// scratchFor returns the local disk that a node must have free for a conversion, and
+// the size of the volume, which is the most it may use. The converter stops a little
+// earlier, see convert.ScratchGuard.
+//
+// The container gets no limit for ephemeral-storage. The volume has one, the rest of
+// the container is read-only, and a second limit that also counts the logs could
+// remove the pod before the converter stops by itself.
+func scratchFor(p *v1alpha1.ResourcesSpec, sourceBytes int64) (request, volume int64) {
+	if p.Scratch != nil {
+		return p.Scratch.Value(), p.Scratch.Value()
+	}
+	// The result is normally smaller than the source. The volume leaves room for the
+	// rare one that is larger, without letting it fill the node.
+	return sourceBytes + gib, 2*sourceBytes + gib
+}
 
 // resourcesFor combines the profile with the operator's own settings. The
 // profile wins: if it sets only a request or only a limit, and the other one from
 // the operator contradicts it, that one follows. The request also has the local
 // disk for the file.
 func (o *Options) resourcesFor(p *v1alpha1.ResourcesSpec, sourceBytes int64) corev1.ResourceRequirements {
+	disk, _ := scratchFor(p, sourceBytes)
 	out := corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{
 			corev1.ResourceCPU:              o.CPURequest,
 			corev1.ResourceMemory:           o.MemoryRequest,
-			corev1.ResourceEphemeralStorage: *resource.NewQuantity(scratchNeeded(sourceBytes), resource.BinarySI),
+			corev1.ResourceEphemeralStorage: *resource.NewQuantity(disk, resource.BinarySI),
 		},
 		// No CPU limit, so that idle cores are used.
 		Limits: corev1.ResourceList{corev1.ResourceMemory: o.MemoryLimit},

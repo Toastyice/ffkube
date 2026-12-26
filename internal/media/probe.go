@@ -28,6 +28,11 @@ type Stream struct {
 	Height      int    `json:"height"`
 	PixelFormat string `json:"pix_fmt"`
 	Channels    int    `json:"channels"`
+	// SampleFormat is what ffmpeg decodes audio to. RawBits is how many bits of it
+	// carry sound, or empty if ffprobe does not say. SampleBits puts both together.
+	SampleFormat string `json:"sample_fmt"`
+	RawBits      string `json:"bits_per_raw_sample"`
+	SampleRate   string `json:"sample_rate"`
 	// ChannelLayout is empty or "unknown" if the file does not say.
 	ChannelLayout string            `json:"channel_layout"`
 	AvgFrameRate  string            `json:"avg_frame_rate"`
@@ -40,8 +45,12 @@ type Stream struct {
 	CodecTag      string            `json:"codec_tag_string"`
 	SideData      []SideData        `json:"side_data_list"`
 	FieldOrder    string            `json:"field_order"`
+	// PixelShape is the width of a pixel by its height, such as "16:15" on a DVD.
+	PixelShape string `json:"sample_aspect_ratio"`
 	// Fields is only set after CountFields.
 	Fields Fields `json:"-"`
+	// SetsChange is only set after ParameterSetsChange.
+	SetsChange bool `json:"-"`
 	// FrameData comes from the first frames. Most files have their HDR data
 	// only there.
 	FrameData []SideData `json:"-"`
@@ -50,6 +59,10 @@ type Stream struct {
 type SideData struct {
 	Type     string  `json:"side_data_type"`
 	Rotation float64 `json:"rotation"` // degrees, only for "Display Matrix"
+	Matrix   string  `json:"displaymatrix"`
+
+	// Only for "DOVI configuration record".
+	DolbyVision
 
 	// Only for "Mastering display metadata". Fractions, such as "34000/50000".
 	RedX         string `json:"red_x"`
@@ -98,10 +111,12 @@ func (s Stream) Language() string {
 func (s Stream) CoverArt() bool { return s.Type == "video" && s.Disposition["attached_pic"] == 1 }
 
 type Info struct {
-	Path     string
-	Size     int64
-	Duration time.Duration // from the file header; 0 if missing
-	Streams  []Stream
+	Path string
+	Size int64
+	// Container is mkv, mp4 or mov, or empty for others and if it is not certain.
+	Container string
+	Duration  time.Duration // from the file header; 0 if missing
+	Streams   []Stream
 }
 
 func (i *Info) OfType(t string) []Stream {
@@ -125,6 +140,12 @@ var languages = map[string]string{
 	"sv": "swe", "da": "dan", "no": "nor", "nb": "nob", "fi": "fin", "hu": "hun", "tr": "tur", "uk": "ukr",
 	"el": "ell", "gre": "ell", "ro": "ron", "rum": "ron", "he": "heb", "hi": "hin", "th": "tha", "vi": "vie", "id": "ind",
 	"nl": "nld", "dut": "nld", "cs": "ces", "cze": "ces",
+	"hr": "hrv", "sr": "srp", "pa": "pan", "fo": "fao",
+	// Some languages have a second, older code.
+	"alb": "sqi", "arm": "hye", "baq": "eus", "bur": "mya", "geo": "kat", "ice": "isl", "mac": "mkd",
+	"mao": "mri", "may": "msa", "per": "fas", "slo": "slk", "tib": "bod", "wel": "cym",
+	// Only ffmpeg uses these, for MOV files.
+	"iri": "gle", "sve": "swe",
 	"": "und", "unk": "und", "unknown": "und",
 }
 
@@ -149,8 +170,10 @@ func (p Prober) Probe(ctx context.Context, path string) (*Info, error) {
 	var raw struct {
 		Streams []Stream `json:"streams"`
 		Format  struct {
-			Duration string `json:"duration"`
-			Size     string `json:"size"`
+			Name     string            `json:"format_name"`
+			Duration string            `json:"duration"`
+			Size     string            `json:"size"`
+			Tags     map[string]string `json:"tags"`
 		} `json:"format"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
@@ -159,6 +182,9 @@ func (p Prober) Probe(ctx context.Context, path string) (*Info, error) {
 	info := &Info{Path: path, Streams: raw.Streams}
 	info.Size, _ = strconv.ParseInt(raw.Format.Size, 10, 64)
 	info.Duration, _ = seconds(raw.Format.Duration)
+	if info.Container, err = containerOf(path, raw.Format.Name, raw.Format.Tags["major_brand"]); err != nil {
+		return nil, err
+	}
 	for i, s := range info.Streams {
 		if s.Type != "video" || s.CoverArt() {
 			continue
@@ -222,7 +248,18 @@ type Track struct {
 	Packets    int64
 	Bytes      int64
 	Start, End time.Duration
+
+	// Shown is the start without the packets that a player reads but does not show.
+	Shown  time.Duration
+	Hidden int64 // number of those packets
+	NoTime int64 // packets that do not say when they are shown
+	// Times has when each packet of a video is shown, after the first one, in units
+	// of timeUnit. A film of three hours needs 1 MB.
+	Times []int32
+	base  time.Duration
 }
+
+const timeUnit = 100 * time.Microsecond
 
 func (t Track) Span() time.Duration { return t.End - t.Start }
 
@@ -243,7 +280,7 @@ func (t Tracks) End() time.Duration {
 func (p Prober) ScanPackets(ctx context.Context, path string) (Tracks, error) {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, p.FFprobe, "-v", "error", "-protocol_whitelist", "file",
-		"-show_entries", "packet=stream_index,pts_time,dts_time,duration_time,size",
+		"-show_entries", "packet=codec_type,stream_index,pts_time,dts_time,duration_time,size,flags",
 		"-of", "compact=p=0", "file:"+path)
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -273,7 +310,7 @@ func (t Tracks) add(line string) {
 	index := -1
 	var size int64
 	var pts, dts, dur time.Duration
-	var hasPTS, hasDTS bool
+	var hasPTS, hasDTS, video, hidden bool
 	for field := range strings.SplitSeq(line, "|") {
 		k, v, _ := strings.Cut(field, "=")
 		switch k {
@@ -289,6 +326,10 @@ func (t Tracks) add(line string) {
 			dur, _ = seconds(v)
 		case "size":
 			size, _ = strconv.ParseInt(v, 10, 64)
+		case "codec_type":
+			video = v == "video"
+		case "flags":
+			hidden = strings.Contains(v, "D")
 		}
 	}
 	if index < 0 {
@@ -297,6 +338,7 @@ func (t Tracks) add(line string) {
 	tr, seen := t[index]
 	tr.Packets++
 	tr.Bytes += size
+	tr.addTime(pts, hasPTS, video, hidden)
 	if !hasPTS {
 		pts, hasPTS = dts, hasDTS
 	}

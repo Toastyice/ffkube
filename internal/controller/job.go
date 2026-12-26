@@ -37,6 +37,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 		labels[labelMode] = string(v1alpha1.ModeReport)
 	}
 
+	_, volume := scratchFor(&prof.Spec.Resources, t.Spec.SourceBytes)
 	media := func(p string) string { return path.Join(mediaMount, p) }
 	args := []string{
 		"--profile=env:" + profileEnv,
@@ -46,6 +47,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 		"--trash=" + media(lib.Spec.Trash.Path),
 		"--trash-retention=" + lib.Spec.Trash.Retention.Duration.String(),
 		"--scratch=" + scratchMount,
+		"--scratch-limit=" + strconv.FormatInt(convert.ScratchGuard(volume), 10),
 		"--progress-addr=:" + strconv.Itoa(convert.ProgressPort),
 		"--report-file=/dev/termination-log",
 		"--expect-bytes=" + strconv.FormatInt(t.Spec.SourceBytes, 10),
@@ -59,10 +61,6 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 	for i := range args {
 		args[i] = escape(args[i])
 	}
-
-	// The limit leaves room for the rare output that is larger than its
-	// source, without letting it fill the node.
-	scratchLimit := resource.NewQuantity(2*t.Spec.SourceBytes+gib, resource.BinarySI)
 
 	pod := corev1.PodSpec{
 		RestartPolicy:                corev1.RestartPolicyNever,
@@ -94,7 +92,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 				{Name: "TMPDIR", Value: scratchMount},
 			},
 			Ports:     []corev1.ContainerPort{{Name: "progress", ContainerPort: convert.ProgressPort}},
-			Resources: o.resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes),
+			Resources: o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes),
 			SecurityContext: &corev1.SecurityContext{
 				AllowPrivilegeEscalation: ptr.To(false),
 				ReadOnlyRootFilesystem:   ptr.To(true),
@@ -109,7 +107,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 			{Name: "media", VolumeSource: corev1.VolumeSource{
 				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: o.MediaClaim}}},
 			{Name: "scratch", VolumeSource: corev1.VolumeSource{
-				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: scratchLimit}}},
+				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(volume, resource.BinarySI)}}},
 		},
 	}
 

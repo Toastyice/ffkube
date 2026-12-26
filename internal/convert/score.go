@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,7 +42,7 @@ func (c *Converter) score(ctx context.Context, scratch string, info *media.Info,
 	began := time.Now()
 	table := filepath.Join(scratch, "vmaf.csv")
 	// Its messages are in the log. They say nothing about the result.
-	if _, err := c.runFFmpeg(ctx, StageScoring, pl.ScoreArgs(info.Path, encoded, table, nth, c.Threads), video); err != nil {
+	if _, err := c.runFFmpeg(ctx, StageScoring, pl.ScoreArgs(info.Path, encoded, table, nth, c.Threads), video, math.MaxInt64); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(table)

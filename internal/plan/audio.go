@@ -24,10 +24,11 @@ var audioCodecs = map[string]audioCodec{
 	"ac3":  {encoder: "ac3", maxChannels: 6, perChannel: 640, perTrack: 640},
 	"eac3": {encoder: "eac3", maxChannels: 6, perChannel: 6144, perTrack: 6144},
 	"flac": {encoder: "flac", maxChannels: 8},
+	"pcm":  {maxChannels: 64}, // the encoder depends on the track, see pcmFor
 }
 
 // audioRule returns what the profile wants a track to become, or nil to copy it.
-func audioRule(s media.Stream, spec v1alpha1.AudioSpec) *v1alpha1.AudioEncodeSpec {
+func (p *Plan) audioRule(s media.Stream, spec v1alpha1.AudioSpec) *v1alpha1.AudioEncodeSpec {
 	var rule *v1alpha1.AudioEncodeSpec
 	switch l := spec.ConvertLossy; {
 	case Lossless(s):
@@ -35,7 +36,15 @@ func audioRule(s media.Stream, spec v1alpha1.AudioSpec) *v1alpha1.AudioEncodeSpe
 	case l != nil && slices.Contains(l.From, v1alpha1.LossyAudioCodec(s.Codec)):
 		rule = &l.AudioEncodeSpec
 	}
-	if rule != nil && rule.Codec == s.Codec && (rule.MaxChannels == 0 || s.Channels <= int(rule.MaxChannels)) {
+	if rule == nil {
+		return nil
+	}
+	already := rule.Codec == s.Codec
+	if rule.Codec == "pcm" {
+		// Discs have a form of their own, which hardly any program reads from a file.
+		already = strings.HasPrefix(s.Codec, "pcm_") && s.Codec != "pcm_bluray" && s.Codec != "pcm_dvd" && p.container.stores(s)
+	}
+	if already && (rule.MaxChannels == 0 || s.Channels <= int(rule.MaxChannels)) {
 		return nil // encoding it again would only lose quality or time
 	}
 	return rule
@@ -43,7 +52,10 @@ func audioRule(s media.Stream, spec v1alpha1.AudioSpec) *v1alpha1.AudioEncodeSpe
 
 // audioTrack plans what becomes of a track that is kept.
 func (p *Plan) audioTrack(s media.Stream, spec v1alpha1.AudioSpec) (Output, error) {
-	if rule := audioRule(s, spec); rule != nil {
+	if rule := p.audioRule(s, spec); rule != nil {
+		if bits, float := s.SampleBits(); rule.Codec == "flac" && (float || bits > 24) {
+			return p.tooExactForFLAC(s)
+		}
 		return encodeAudio(s, rule)
 	}
 	if !p.container.stores(s) {
@@ -52,9 +64,47 @@ func (p *Plan) audioTrack(s media.Stream, spec v1alpha1.AudioSpec) (Output, erro
 		if Lossless(s) {
 			hint = "set audio.convertLossless or use container: mkv"
 		}
+		if p.container.audio == nil {
+			hint = "set audio.convertLossless" // it is MKV already
+		}
 		return Output{}, fmt.Errorf("%w: %s cannot store %s; %s", ErrUnsupported, p.container.name, Describe(s), hint)
 	}
 	return copyOf(s, "kept as is"), nil
+}
+
+// tooExactForFLAC plans a track with more than 24 bits. ffmpeg's encoder would cut
+// them off, and the original goes to the trash.
+func (p *Plan) tooExactForFLAC(s media.Stream) (Output, error) {
+	const why = "its samples have more than 24 bits, and flac would cut them off"
+	if !p.container.stores(s) {
+		return Output{}, fmt.Errorf("%w: cannot convert %s: %s; use another codec in audio.convertLossless, such as pcm in container mkv or mov", ErrUnsupported, Describe(s), why)
+	}
+	p.Warning = append(p.Warning, fmt.Sprintf("%s is copied: %s", Describe(s), why))
+	return copyOf(s, "kept as is, "+why), nil
+}
+
+// pcmFor names the kind of PCM that keeps every bit of a track. Lossy codecs have
+// no number of bits, and 24 are more than anyone can hear.
+func pcmFor(s media.Stream) (string, error) {
+	if !Lossless(s) {
+		return "pcm_s24le", nil
+	}
+	switch bits, float := s.SampleBits(); {
+	case float && bits > 32:
+		return "pcm_f64le", nil
+	case float:
+		return "pcm_f32le", nil
+	case bits == 0:
+		return "pcm_s24le", nil // ffprobe always knows it for a track that it can decode
+	case bits <= 16:
+		return "pcm_s16le", nil
+	case bits <= 24:
+		return "pcm_s24le", nil
+	case bits <= 32:
+		return "pcm_s32le", nil
+	default:
+		return "", fmt.Errorf("%w: %s has %d bits per sample, more than pcm can keep here", ErrUnsupported, Describe(s), bits)
+	}
 }
 
 // withoutStereo returns the first surround track of each language that has no
@@ -109,6 +159,14 @@ func encodeAudio(s media.Stream, rule *v1alpha1.AudioEncodeSpec) (Output, error)
 	if !ok {
 		return Output{}, fmt.Errorf("%w: unknown audio codec %q", ErrUnsupported, rule.Codec)
 	}
+	result := rule.Codec
+	if rule.Codec == "pcm" {
+		var err error
+		if result, err = pcmFor(s); err != nil {
+			return Output{}, err
+		}
+		codec.encoder = result
+	}
 	most := codec.maxChannels
 	if rule.MaxChannels > 0 {
 		most = min(most, int(rule.MaxChannels))
@@ -136,7 +194,7 @@ func encodeAudio(s media.Stream, rule *v1alpha1.AudioEncodeSpec) (Output, error)
 		// codecs, and loud scenes are distorted.
 		args = append(args, "-filter:{n}", "aresample=out_chlayout="+layout+":rematrix_maxval=1")
 	}
-	if rule.Codec != "flac" {
+	if codec.perTrack > 0 { // flac and pcm have no bitrate
 		rate := rule.Bitrate
 		if channels > 2 && rule.SurroundBitrate != "" {
 			rate = rule.SurroundBitrate
@@ -149,7 +207,7 @@ func encodeAudio(s media.Stream, rule *v1alpha1.AudioEncodeSpec) (Output, error)
 		args = append(args, "-b:{n}", fmt.Sprintf("%dk", kbit))
 	}
 	return Output{
-		Source: s, Encoder: codec.encoder, Codec: rule.Codec, Channels: channels,
+		Source: s, Encoder: codec.encoder, Codec: result, Channels: channels,
 		Args: args, Reason: reason, ClearTag: staleTags(s),
 	}, nil
 }

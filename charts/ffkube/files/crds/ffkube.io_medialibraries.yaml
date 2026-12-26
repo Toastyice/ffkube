@@ -243,8 +243,9 @@ spec:
                     type: integer
                   saved:
                     description: |-
-                      Saved is the difference as text, like "1.2 TB (43%)". The space is free
-                      once the originals have left the trash.
+                      Saved is the difference as text, like "1.2 TB (43%)", or like
+                      "-1.2 TB (4.2 times larger)" if the results need more space. The space is
+                      free once the originals have left the trash.
                     type: string
                   sourceBytes:
                     description: SourceBytes is the size of the converted files before

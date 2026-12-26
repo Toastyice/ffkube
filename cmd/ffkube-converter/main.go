@@ -57,6 +57,7 @@ func run(args []string) int {
 		staging     = fs.String("staging", "", "`folder` for finished files that are not published yet")
 		trash       = fs.String("trash", "", "`folder` for originals, grouped by day")
 		scratch     = fs.String("scratch", "", "local `folder` for encoding (default: the system's temp folder)")
+		scratchMax  = fs.Int64("scratch-limit", 0, "stop if the result needs more than this many `bytes` in --scratch; 0 means no limit")
 		threads     = fs.Int("threads", 0, "encoder threads; 0 uses all available cores, up to the container's CPU limit")
 		keep        = fs.Bool("keep-original", false, "leave the source where it is")
 		retention   = fs.Duration("trash-retention", 0, "after a success, remove trash older than this; 0 keeps it")
@@ -83,6 +84,9 @@ func run(args []string) int {
 	if *threads < 0 {
 		return bad("--threads must not be negative")
 	}
+	if *scratchMax < 0 {
+		return bad("--scratch-limit must not be negative")
+	}
 	prof, err := loadProfile(*profilePath)
 	if err != nil {
 		return bad(err)
@@ -96,7 +100,7 @@ func run(args []string) int {
 	defer stop()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	status := &progressStatus{log: log}
-	conv := &convert.Converter{FFmpeg: *ffmpeg, FFprobe: *ffprobe, Threads: *threads, Log: log, Progress: status.set}
+	conv := &convert.Converter{FFmpeg: *ffmpeg, FFprobe: *ffprobe, Threads: *threads, Log: log, Progress: status.set, ScratchLimit: *scratchMax}
 	if *progress != "" {
 		if err := status.serve(*progress); err != nil {
 			return finish(err)

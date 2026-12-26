@@ -86,13 +86,15 @@ spec:
                       codec:
                         description: |-
                           Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
-                          eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless.
+                          eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless. pcm is not compressed at
+                          all, for editing programs, and needs container mov or mkv.
                         enum:
                         - aac
                         - opus
                         - ac3
                         - eac3
                         - flac
+                        - pcm
                         type: string
                       maxChannels:
                         description: |-
@@ -112,12 +114,14 @@ spec:
                     - codec
                     type: object
                     x-kubernetes-validations:
-                    - message: bitrate is required, except for flac, which has none
-                      rule: (self.codec == 'flac') != has(self.bitrate)
-                    - message: surroundBitrate has no effect with flac or maxChannels
+                    - message: bitrate is required, except for flac and pcm, which
+                        have none
+                      rule: (self.codec in ['flac', 'pcm']) != has(self.bitrate)
+                    - message: surroundBitrate has no effect with flac, pcm or maxChannels
                         2
-                      rule: '!has(self.surroundBitrate) || (self.codec != ''flac''
-                        && !(has(self.maxChannels) && self.maxChannels == 2))'
+                      rule: '!has(self.surroundBitrate) || (!(self.codec in [''flac'',
+                        ''pcm'']) && !(has(self.maxChannels) && self.maxChannels ==
+                        2))'
                   convertLossy:
                     description: |-
                       ConvertLossy re-encodes tracks that are already compressed, which costs a
@@ -132,13 +136,15 @@ spec:
                       codec:
                         description: |-
                           Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
-                          eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless.
+                          eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless. pcm is not compressed at
+                          all, for editing programs, and needs container mov or mkv.
                         enum:
                         - aac
                         - opus
                         - ac3
                         - eac3
                         - flac
+                        - pcm
                         type: string
                       from:
                         description: From lists the codecs to convert. dts means DTS
@@ -184,12 +190,14 @@ spec:
                     - message: convertLossy to flac makes files larger without sounding
                         better
                       rule: self.codec != 'flac'
-                    - message: bitrate is required, except for flac, which has none
-                      rule: (self.codec == 'flac') != has(self.bitrate)
-                    - message: surroundBitrate has no effect with flac or maxChannels
+                    - message: bitrate is required, except for flac and pcm, which
+                        have none
+                      rule: (self.codec in ['flac', 'pcm']) != has(self.bitrate)
+                    - message: surroundBitrate has no effect with flac, pcm or maxChannels
                         2
-                      rule: '!has(self.surroundBitrate) || (self.codec != ''flac''
-                        && !(has(self.maxChannels) && self.maxChannels == 2))'
+                      rule: '!has(self.surroundBitrate) || (!(self.codec in [''flac'',
+                        ''pcm'']) && !(has(self.maxChannels) && self.maxChannels ==
+                        2))'
                   keepLanguages:
                     description: |-
                       KeepLanguages lists the languages to keep. Empty keeps every track.
@@ -209,10 +217,12 @@ spec:
                 description: |-
                   Container is the file format of the output. mkv stores nearly everything.
                   mp4 plays on more devices, but has no picture subtitles, fonts or styled
-                  subtitles, and not every kind of audio.
+                  subtitles, and not every kind of audio. mov is for editing programs, and has
+                  the same limits, but stores uncompressed audio.
                 enum:
                 - mkv
                 - mp4
+                - mov
                 type: string
               resources:
                 description: Resources of the conversion. What is not set comes from
@@ -268,8 +278,23 @@ spec:
                     - message: memory must be at least 256Mi; is the unit missing?
                       rule: '!has(self.memory) || quantity(string(self.memory)).compareTo(quantity(''256Mi''))
                         >= 0'
+                  scratch:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      Scratch is the local disk for the result of one file, until it is checked
+                      and copied to the share. Only workers with this much convert the file, and
+                      a result that would need more is refused. Unset, it follows from the size of
+                      each source. ffv1 and prores need it, because their results can be many times
+                      larger than the source.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
                 type: object
                 x-kubernetes-validations:
+                - message: scratch must be at least 1Gi; is the unit missing?
+                  rule: '!has(self.scratch) || quantity(string(self.scratch)).compareTo(quantity(''1Gi''))
+                    >= 0'
                 - message: requests.cpu must not be higher than limits.cpu
                   rule: '!has(self.requests) || !has(self.limits) || !has(self.requests.cpu)
                     || !has(self.limits.cpu) || quantity(string(self.requests.cpu)).compareTo(quantity(string(self.limits.cpu)))
@@ -354,6 +379,11 @@ spec:
                   itself. Options that only one encoder knows, and numbers that mean something
                   else in each of them, belong in that block.
                 properties:
+                  copy:
+                    description: |-
+                      Copy keeps the video exactly as it is, and only changes the container, the
+                      audio and the subtitles: "copy: {}".
+                    type: object
                   deinterlace:
                     description: |-
                       Deinterlace has details that rarely need a change. It is only allowed with
@@ -382,6 +412,11 @@ spec:
                         - DoubleRate
                         - RestoreFilm
                         type: string
+                    type: object
+                  ffv1:
+                    description: |-
+                      FFV1 makes lossless videos for archives: "ffv1: {}". They are many times
+                      larger than H.264 or H.265, and few players know them.
                     type: object
                   hdr:
                     description: |-
@@ -413,11 +448,30 @@ spec:
                     multipleOf: 2
                     type: integer
                   pixelFormat:
-                    description: PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit).
+                    description: |-
+                      PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit). It is required with
+                      x265, svtav1, x264 and vp9. The others decide it themselves.
                     enum:
                     - yuv420p
                     - yuv420p10le
                     type: string
+                  prores:
+                    description: |-
+                      ProRes makes videos for editing programs. They are many times larger than
+                      H.264 or H.265.
+                    properties:
+                      profile:
+                        description: 'Profile is the quality, from small to large
+                          files: Proxy, LT, Standard, HQ.'
+                        enum:
+                        - Proxy
+                        - LT
+                        - Standard
+                        - HQ
+                        type: string
+                    required:
+                    - profile
+                    type: object
                   svtav1:
                     description: |-
                       SVTAV1 makes AV1 videos. They are often smaller than H.265 at the same
@@ -968,20 +1022,32 @@ spec:
                     - message: tune zerolatency does not allow bframes
                       rule: '!has(self.bframes) || self.bframes == 0 || !has(self.tune)
                         || self.tune != ''zerolatency'''
-                required:
-                - pixelFormat
                 type: object
                 x-kubernetes-validations:
-                - message: exactly one encoder block (x265, svtav1, x264 or vp9) is
-                    required
-                  rule: '[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9)].exists_one(set,
+                - message: exactly one encoder block (x265, svtav1, x264, vp9, copy,
+                    ffv1 or prores) is required
+                  rule: '[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9),
+                    has(self.copy), has(self.ffv1), has(self.prores)].exists_one(set,
                     set)'
+                - message: pixelFormat is required with x265, svtav1, x264 and vp9,
+                    and not allowed with copy, ffv1 and prores
+                  rule: has(self.pixelFormat) == (has(self.x265) || has(self.svtav1)
+                    || has(self.x264) || has(self.vp9))
+                - message: maxWidth, hdr, interlaced and deinterlace are not allowed
+                    with copy, which does not change the video
+                  rule: '!has(self.copy) || !(has(self.maxWidth) || has(self.hdr)
+                    || has(self.interlaced) || has(self.deinterlace))'
+                - message: maxWidth, deinterlace and interlaced other than Ignore
+                    are not allowed with ffv1, which keeps every pixel
+                  rule: '!has(self.ffv1) || !(has(self.maxWidth) || has(self.deinterlace)
+                    || (has(self.interlaced) && self.interlaced != ''Ignore''))'
                 - message: hdr Keep needs the 10-bit pixelFormat yuv420p10le
-                  rule: '!has(self.hdr) || self.hdr != ''Keep'' || self.pixelFormat
-                    == ''yuv420p10le'''
+                  rule: '!has(self.hdr) || self.hdr != ''Keep'' || has(self.ffv1)
+                    || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat
+                    == ''yuv420p10le'')'
                 - message: x264.profile is only for the 8-bit pixelFormat yuv420p
-                  rule: '!has(self.x264) || !has(self.x264.profile) || self.pixelFormat
-                    == ''yuv420p'''
+                  rule: '!has(self.x264) || !has(self.x264.profile) || (has(self.pixelFormat)
+                    && self.pixelFormat == ''yuv420p'')'
                 - message: 'the deinterlace block needs interlaced: Deinterlace'
                   rule: '!has(self.deinterlace) || (has(self.interlaced) && self.interlaced
                     == ''Deinterlace'')'
@@ -989,6 +1055,30 @@ spec:
             - container
             - video
             type: object
+            x-kubernetes-validations:
+            - message: skip has no use with video.copy, which never encodes the video
+              rule: '!has(self.video.copy) || !has(self.skip)'
+            - message: verify.vmaf and verify.minSavingPercent have no use with video.copy,
+                which never encodes the video
+              rule: '!has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf)
+                && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent
+                == 0))'
+            - message: video.ffv1 needs container mkv
+              rule: '!has(self.video.ffv1) || self.container == ''mkv'''
+            - message: verify.vmaf has no use with video.ffv1, which is lossless
+              rule: '!has(self.video.ffv1) || !has(self.verify) || !has(self.verify.vmaf)'
+            - message: video.prores needs container mov or mkv
+              rule: '!has(self.video.prores) || self.container != ''mp4'''
+            - message: video.ffv1 and video.prores need resources.scratch, because
+                their results can be many times larger than the source
+              rule: '!(has(self.video.ffv1) || has(self.video.prores)) || (has(self.resources)
+                && has(self.resources.scratch))'
+            - message: container mov cannot store the videos of svtav1 and vp9
+              rule: self.container != 'mov' || !(has(self.video.svtav1) || has(self.video.vp9))
+            - message: audio codec pcm needs container mov or mkv
+              rule: self.container != 'mp4' || !has(self.audio) || !((has(self.audio.convertLossless)
+                && self.audio.convertLossless.codec == 'pcm') || (has(self.audio.convertLossy)
+                && self.audio.convertLossy.codec == 'pcm'))
         required:
         - spec
         type: object

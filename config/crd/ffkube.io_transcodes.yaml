@@ -204,7 +204,8 @@ spec:
                   video takes two.'
                 type: string
               stage:
-                description: Stage is Checking, Encoding, Verifying, Scoring or Publishing.
+                description: Stage is Checking, Encoding or Copying, Verifying, Scoring
+                  or Publishing.
                 type: string
               startTime:
                 description: |-

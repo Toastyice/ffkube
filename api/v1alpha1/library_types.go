@@ -111,8 +111,9 @@ type LibraryStatistics struct {
 	SourceBytes int64 `json:"sourceBytes,omitempty"`
 	// OutputBytes is the size of the same files afterwards.
 	OutputBytes int64 `json:"outputBytes,omitempty"`
-	// Saved is the difference as text, like "1.2 TB (43%)". The space is free
-	// once the originals have left the trash.
+	// Saved is the difference as text, like "1.2 TB (43%)", or like
+	// "-1.2 TB (4.2 times larger)" if the results need more space. The space is
+	// free once the originals have left the trash.
 	Saved string `json:"saved,omitempty"`
 	// Counting has the UIDs of Transcodes that are already part of the totals,
 	// but may not be marked as such yet.

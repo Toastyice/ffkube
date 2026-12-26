@@ -10,6 +10,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Toastyice/ffkube/api/v1alpha1"
+	"github.com/Toastyice/ffkube/internal/convert"
 )
 
 // maxCounting limits the size of the status. More files wait for the next scan.
@@ -101,6 +102,9 @@ func savedText(source, output int64) string {
 		unit, divisor = "TB", 1e12
 	case abs >= 1e9:
 		unit, divisor = "GB", 1e9
+	}
+	if saved < 0 {
+		return fmt.Sprintf("%.1f %s (%s)", saved/divisor, unit, convert.SizeChange(source, output))
 	}
 	return fmt.Sprintf("%.1f %s (%.0f%%)", saved/divisor, unit, 100*saved/float64(source))
 }

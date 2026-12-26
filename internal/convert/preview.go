@@ -3,6 +3,7 @@ package convert
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Toastyice/ffkube/internal/plan"
 )
@@ -27,7 +28,8 @@ type Preview struct {
 }
 
 // Preview changes nothing and works on a read-only share. It reads only the
-// start of the file, so damage further inside is not found. A file that can
+// start of the file, so damage further inside is not found. Only H.265 that is to be
+// copied into MP4 or MOV is read completely, see plan.NeedsParameterSets. A file that can
 // never be converted is a result here; an error means that it may be retried.
 func (c *Converter) Preview(ctx context.Context, req Request) (*Preview, error) {
 	_, info, pl, err := c.inspect(ctx, req)
@@ -50,9 +52,16 @@ func (c *Converter) Preview(ctx context.Context, req Request) (*Preview, error) 
 	}
 	p.Action = PreviewConvert
 	p.OutputVideo = describeOutput(pl)
+	if w := c.proresWarning(pl, &req.Profile.Spec, plan.HeaderTracks(info)); w != "" {
+		p.Warnings = append(slices.Clone(p.Warnings), w)
+	}
 	return p, nil
 }
 
 func describeOutput(pl *plan.Plan) string {
-	return fmt.Sprintf("%s %dx%d", pl.Video().Codec, pl.Width, pl.Height)
+	width, height := pl.Width, pl.Height
+	if pl.Unchanged { // a note to turn the picture also stays
+		width, height = pl.Video().Source.ShownSize()
+	}
+	return fmt.Sprintf("%s %dx%d", pl.Video().Codec, width, height)
 }

@@ -1,0 +1,27 @@
+# Changes only the container, for example from MKV or TS to MP4. The video is copied as
+# it is, which takes seconds or minutes instead of hours and loses no quality.
+# It is not installed with the other profiles. Audio, subtitles and attachments have the
+# same options as in every profile, see example-all-options.yaml.
+#
+# Not for saving space: the file stays about as large as it was. A device that cannot
+# play the video in one container usually cannot play it in another one either.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-copy
+spec:
+  container: mp4                  # mkv, mp4 or mov. A file that already fits is moved unchanged
+
+  video:
+    copy: {}                      # instead of x265. It has no options, and pixelFormat, maxWidth,
+                                  # hdr, interlaced and deinterlace are not allowed next to it
+
+  audio:
+    # MP4 cannot store these. Without the rule, files with such tracks are refused.
+    convertLossless: { codec: aac, bitrate: 192k, surroundBitrate: 448k }
+  subtitles:
+    whenUnsupported: Remove       # Fail refuses files with picture subtitles, which MP4 cannot store
+
+  # Not needed: the default is less memory than for an encoder, 256Mi and at most 1Gi.
+  # resources:
+  #   limits: { memory: 2Gi }

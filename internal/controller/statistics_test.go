@@ -136,7 +136,8 @@ func TestSavedText(t *testing.T) {
 		{0, 0, ""},
 		{100e6, 40e6, "60.0 MB (60%)"},
 		{5e12, 38e11, "1.2 TB (24%)"},
-		{2e9, 5e9, "-3.0 GB (-150%)"},
+		{100e9, 112e9, "-12.0 GB (12% larger)"},
+		{2e9, 5e9, "-3.0 GB (2.5 times larger)"},
 	} {
 		if got := savedText(tc.source, tc.output); got != tc.want {
 			t.Errorf("%d %d: got %q, want %q", tc.source, tc.output, got, tc.want)

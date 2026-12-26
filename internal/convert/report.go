@@ -88,7 +88,9 @@ type Progress struct {
 const (
 	StageChecking   = "Checking" // reads the whole source
 	StageEncoding   = "Encoding"
+	StageCopying    = "Copying" // instead of Encoding, if the video stays as it is
 	StageVerifying  = "Verifying"
-	StageScoring    = "Scoring" // only if the profile asks for VMAF
+	StageComparing  = "Comparing" // every pixel with the source, only for ffv1
+	StageScoring    = "Scoring"   // only if the profile asks for VMAF
 	StagePublishing = "Publishing"
 )

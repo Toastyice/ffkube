@@ -91,6 +91,7 @@ said `end`. So the converter works in this order:
 2. Choose tracks by index. A pattern might match nothing.
 3. Encode to the node's disk.
 4. Compare the tracks, codecs, languages and real durations of the result with the source.
+   For FFV1, also compare every decoded pixel.
 5. Copy the result to the staging folder, on the same share as the output.
 6. Write a small state file next to it.
 7. Move the original to the trash. This is a rename, so it is quick.
@@ -123,7 +124,8 @@ at a time. The other waits, and is then refused before encoding, because the nam
 | Audio that it cannot store | refused before encoding, because a video without its sound is useless |
 | HDR10 | refused, or converted with `hdr: Keep`; colours and brightness data must then be the same |
 | Interlaced | converted as it is, with a warning if marked so; refused or deinterlaced if the profile has `interlaced` |
-| HDR10+, HLG, Dolby Vision | refused, because converting them would lose data or ruin the colours |
+| HDR10+, HLG, Dolby Vision | refused, because converting them would lose data or ruin the colours; `video.copy` takes them if the container can store everything |
+| `video.copy` | the result must have the same frames, times, header data and checksum. H.264 and H.265 are brought into one form first, because containers mark the pictures differently |
 
 Files often store HDR data only in the video itself, not in the header. So the
 converter also looks at the first frames, both of the source and of the result.

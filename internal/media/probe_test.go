@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -21,8 +22,8 @@ func TestTracks(t *testing.T) {
 	} {
 		tr.add(l)
 	}
-	want := Track{Packets: 3, Bytes: 60, Start: 4500 * time.Millisecond, End: 5500 * time.Millisecond}
-	if len(tr) != 2 || tr[0] != want || tr[1].Span() != 20*time.Millisecond || tr.End() != want.End {
+	want := Track{Packets: 3, Bytes: 60, Start: 4500 * time.Millisecond, End: 5500 * time.Millisecond, Shown: 4500 * time.Millisecond, NoTime: 1}
+	if len(tr) != 2 || !reflect.DeepEqual(tr[0], want) || tr[1].Span() != 20*time.Millisecond || tr.End() != want.End {
 		t.Errorf("%+v", tr)
 	}
 }

@@ -8,7 +8,8 @@ What you need:
   `ReadWriteMany` PersistentVolumeClaim in the namespace of ffkube.
   [media-volume.yaml](../config/samples/media-volume.yaml) is an example.
 - All folders of a library on this one share: input, output, staging and trash.
-- Free local disk on the nodes: more than the size of the largest file.
+- Free local disk on the nodes: more than the size of the largest file. ProRes and FFV1
+  need [much more](profiles.md#local-disk).
 
 To try ffkube on your own computer first, without a share, see
 [config/local](../config/local/README.md).

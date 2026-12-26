@@ -62,11 +62,11 @@ func setDefaults(s *v1alpha1.TranscodeProfileSpec) {
 	if s.Attachments == "" {
 		s.Attachments = v1alpha1.AttachmentsKeep
 	}
-	if s.Video.HDR == "" {
-		s.Video.HDR = v1alpha1.HDRRefuse
-	}
-	if s.Video.Interlaced == "" {
-		s.Video.Interlaced = v1alpha1.InterlacedIgnore
+	// With copy, these are not allowed, and the result is validated again: first the
+	// operator does this, then the converter with what the operator gave it.
+	if s.Video.Copy == nil {
+		s.Video.HDR = cmp.Or(s.Video.HDR, v1alpha1.HDRRefuse)
+		s.Video.Interlaced = cmp.Or(s.Video.Interlaced, v1alpha1.InterlacedIgnore)
 	}
 	if d := s.Video.Deinterlace; d != nil {
 		d.Filter = cmp.Or(d.Filter, v1alpha1.DeinterlaceBwdif)
@@ -85,28 +85,46 @@ func setDefaults(s *v1alpha1.TranscodeProfileSpec) {
 func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	if s.Container != v1alpha1.ContainerMKV && s.Container != v1alpha1.ContainerMP4 {
-		bad("spec.container: must be mkv or mp4")
+	switch s.Container {
+	case v1alpha1.ContainerMKV:
+	case v1alpha1.ContainerMP4:
+		for name, e := range map[string]*v1alpha1.AudioEncodeSpec{"convertLossless": s.Audio.ConvertLossless, "convertLossy": lossyRule(&s.Audio)} {
+			if e != nil && e.Codec == "pcm" {
+				bad("spec.audio.%s.codec: pcm needs container mov or mkv", name)
+			}
+		}
+	case v1alpha1.ContainerMOV:
+		if s.Video.SVTAV1 != nil || s.Video.VP9 != nil {
+			bad("spec.container: mov cannot store the videos of svtav1 and vp9")
+		}
+	default:
+		bad("spec.container: must be mkv, mp4 or mov")
 	}
 	if s.Skip != nil && (len(s.Skip.Codecs) == 0 || s.Skip.MaxSize.Sign() <= 0) {
 		bad("spec.skip: codecs and a positive maxSize are required")
 	}
-	if s.Video.PixelFormat != "yuv420p" && s.Video.PixelFormat != "yuv420p10le" {
+	fixedFormat := s.Video.Copy != nil || s.Video.FFV1 != nil || s.Video.ProRes != nil
+	switch {
+	case fixedFormat && s.Video.PixelFormat != "":
+		bad("spec.video.pixelFormat: is not allowed with copy, ffv1 and prores")
+	case !fixedFormat && s.Video.PixelFormat != "yuv420p" && s.Video.PixelFormat != "yuv420p10le":
 		bad("spec.video.pixelFormat: must be yuv420p or yuv420p10le")
 	}
 	if s.Video.MaxWidth < 0 || s.Video.MaxWidth%2 != 0 {
 		bad("spec.video.maxWidth: must be a positive even number")
 	}
 	switch s.Video.HDR {
+	case "": // only left by setDefaults with copy
 	case v1alpha1.HDRRefuse:
 	case v1alpha1.HDRKeep:
-		if s.Video.PixelFormat != "yuv420p10le" {
+		if !fixedFormat && s.Video.PixelFormat != "yuv420p10le" {
 			bad("spec.video.hdr: Keep needs the 10-bit pixelFormat yuv420p10le")
 		}
 	default:
 		bad("spec.video.hdr: must be Refuse or Keep")
 	}
 	switch s.Video.Interlaced {
+	case "": // only left by setDefaults with copy
 	case v1alpha1.InterlacedIgnore, v1alpha1.InterlacedRefuse, v1alpha1.InterlacedDeinterlace:
 	default:
 		bad("spec.video.interlaced: must be Ignore, Refuse or Deinterlace")
@@ -127,13 +145,14 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 		}
 	}
 	encoders := 0
-	for _, set := range []bool{s.Video.X265 != nil, s.Video.SVTAV1 != nil, s.Video.X264 != nil, s.Video.VP9 != nil} {
+	for _, set := range []bool{s.Video.X265 != nil, s.Video.SVTAV1 != nil, s.Video.X264 != nil, s.Video.VP9 != nil,
+		s.Video.Copy != nil, s.Video.FFV1 != nil, s.Video.ProRes != nil} {
 		if set {
 			encoders++
 		}
 	}
 	if encoders != 1 {
-		bad("spec.video: exactly one encoder block (x265, svtav1, x264 or vp9) is required")
+		bad("spec.video: exactly one encoder block (x265, svtav1, x264, vp9, copy, ffv1 or prores) is required")
 	}
 	if s.Video.X265 != nil {
 		validateX265(s.Video.X265, bad)
@@ -146,6 +165,15 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	}
 	if s.Video.VP9 != nil {
 		validateVP9(s.Video.VP9, bad)
+	}
+	if s.Video.Copy != nil {
+		validateCopy(s, bad)
+	}
+	if s.Video.FFV1 != nil {
+		validateFFV1(s, bad)
+	}
+	if s.Video.ProRes != nil {
+		validateProRes(s, bad)
 	}
 	validateAudio(&s.Audio, bad)
 	if s.Subtitles.WhenUnsupported != v1alpha1.UnsupportedRemove && s.Subtitles.WhenUnsupported != v1alpha1.UnsupportedFail {
@@ -167,7 +195,7 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	return errors.Join(errs...)
 }
 
-var leastMemory = resource.MustParse("256Mi")
+var leastMemory, leastScratch = resource.MustParse("256Mi"), resource.MustParse("1Gi")
 
 func validateResources(r *v1alpha1.ResourcesSpec, bad func(string, ...any)) {
 	for _, list := range []struct {
@@ -180,6 +208,9 @@ func validateResources(r *v1alpha1.ResourcesSpec, bad func(string, ...any)) {
 		if list.Memory != nil && list.Memory.Cmp(leastMemory) < 0 {
 			bad("spec.resources.%s.memory: must be at least 256Mi; is the unit missing?", list.name)
 		}
+	}
+	if r.Scratch != nil && r.Scratch.Cmp(leastScratch) < 0 {
+		bad("spec.resources.scratch: must be at least 1Gi; is the unit missing?")
 	}
 	higher := func(a, b *resource.Quantity) bool { return a != nil && b != nil && a.Cmp(*b) > 0 }
 	if higher(r.Requests.CPU, r.Limits.CPU) {

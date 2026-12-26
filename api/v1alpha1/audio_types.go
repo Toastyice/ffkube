@@ -29,12 +29,13 @@ type AudioStereoSpec struct {
 
 // AudioEncodeSpec says what a track becomes. A track that already has this codec
 // and not too many channels is copied.
-// +kubebuilder:validation:XValidation:rule="(self.codec == 'flac') != has(self.bitrate)",message="bitrate is required, except for flac, which has none"
-// +kubebuilder:validation:XValidation:rule="!has(self.surroundBitrate) || (self.codec != 'flac' && !(has(self.maxChannels) && self.maxChannels == 2))",message="surroundBitrate has no effect with flac or maxChannels 2"
+// +kubebuilder:validation:XValidation:rule="(self.codec in ['flac', 'pcm']) != has(self.bitrate)",message="bitrate is required, except for flac and pcm, which have none"
+// +kubebuilder:validation:XValidation:rule="!has(self.surroundBitrate) || (!(self.codec in ['flac', 'pcm']) && !(has(self.maxChannels) && self.maxChannels == 2))",message="surroundBitrate has no effect with flac, pcm or maxChannels 2"
 type AudioEncodeSpec struct {
 	// Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
-	// eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless.
-	// +kubebuilder:validation:Enum=aac;opus;ac3;eac3;flac
+	// eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless. pcm is not compressed at
+	// all, for editing programs, and needs container mov or mkv.
+	// +kubebuilder:validation:Enum=aac;opus;ac3;eac3;flac;pcm
 	Codec string `json:"codec"`
 	// Bitrate is for the whole track, such as 128k. More than the codec allows is
 	// lowered to its limit.

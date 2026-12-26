@@ -3,6 +3,7 @@ package convert
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Toastyice/ffkube/internal/media"
+	"github.com/Toastyice/ffkube/internal/plan"
 )
 
 const (
@@ -41,6 +43,7 @@ var harmless = []string{
 	// is no doubt; with more, the guess can be wrong and stays a warning.
 	"Guessed Channel Layout: mono", "Guessed Channel Layout: stereo",
 	// FLAC from TrueHD, which ffmpeg decodes to 32 bits although it has at most 24.
+	// The plan never gives FLAC a track that really has more.
 	"encoding as 24 bits-per-sample, more is considered experimental",
 	// Printed for videos with the full colour range. ffmpeg reads the range from
 	// the file and keeps it.
@@ -73,9 +76,18 @@ func addWarning(warnings []string, line string) []string {
 	return append(warnings, line)
 }
 
+// errComplaint means that ffmpeg went on after an error and ended normally. It does so
+// for most damaged videos, also with -xerror.
+var errComplaint = errors.New("ffmpeg reported an error")
+
+// level is what ffmpeg writes before each message with plan.LogLevels.
+var level = regexp.MustCompile(`(^|\] )\[(warning|error|fatal|panic)\] `)
+
 // runFFmpeg returns the messages ffmpeg printed, for the status. It trusts only
-// the exit code here; "progress=end" is also printed by failed runs.
-func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, video media.Track) ([]string, error) {
+// the exit code here; "progress=end" is also printed by failed runs. It stops ffmpeg
+// when the result gets larger than room, in bytes. With plan.LogLevels among the
+// arguments, a message about an error becomes errComplaint.
+func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, video media.Track, room int64) ([]string, error) {
 	c.Log.Info("running ffmpeg", "command", ShellQuote(append([]string{c.FFmpeg}, args...)))
 	cmd := exec.CommandContext(ctx, c.FFmpeg, args...)
 	// SVT-AV1 writes its settings to the messages unless told to print only errors.
@@ -96,19 +108,37 @@ func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, 
 	}
 
 	var tail, warnings []string
+	tooLarge, complaint := false, "" // only read after wg.Wait
+	levels := slices.Contains(args, plan.LogLevels)
 	var wg sync.WaitGroup
-	wg.Go(func() { c.readProgress(stdout, stage, video) })
+	wg.Go(func() {
+		c.readProgress(stdout, stage, video, func(written int64) {
+			if written > room && !tooLarge {
+				tooLarge = true
+				// Not a clean stop: finishing the file would write even more.
+				_ = cmd.Process.Kill()
+			}
+		})
+	})
 	wg.Go(func() {
 		sc := bufio.NewScanner(stderr)
 		messages, ignored := 0, false
 		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
+			line, serious := strings.TrimSpace(sc.Text()), false
+			if levels {
+				if m := level.FindStringSubmatch(line); m != nil {
+					line, serious = level.ReplaceAllString(line, "$1"), m[2] != "warning"
+				}
+			}
 			repeat := repeated.MatchString(line)
 			if !repeat { // a repetition is as harmless as the line before it
 				ignored = isHarmless(line)
 			}
 			if line == "" || ignored {
 				continue
+			}
+			if serious && complaint == "" {
+				complaint = address.ReplaceAllString(line, "")
 			}
 			if messages++; messages <= maxLoggedMessages {
 				c.Log.Warn("ffmpeg", "message", line)
@@ -123,19 +153,24 @@ func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, 
 		_, _ = io.Copy(io.Discard, stderr) // never block ffmpeg on an over-long line
 	})
 	wg.Wait()
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
+	err = cmd.Wait()
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case tooLarge: // also if ffmpeg was faster than the signal
+		return nil, c.tooLarge()
+	case err != nil:
 		return nil, fmt.Errorf("ffmpeg failed: %w: %s", err, strings.Join(tail, " | "))
+	case complaint != "":
+		return nil, fmt.Errorf("%w: %s", errComplaint, complaint)
 	}
 	return warnings, nil
 }
 
 // readProgress counts video frames. The time and speed that ffmpeg reports are
 // no use: they follow the track that is furthest behind, and so stop at the
-// last subtitle.
-func (c *Converter) readProgress(r io.Reader, stage string, video media.Track) {
+// last subtitle. The size of the result so far goes to written.
+func (c *Converter) readProgress(r io.Reader, stage string, video media.Track, written func(int64)) {
 	var done int64
 	var fps float64
 	sc := bufio.NewScanner(r)
@@ -147,9 +182,14 @@ func (c *Converter) readProgress(r io.Reader, stage string, video media.Track) {
 			done, _ = strconv.ParseInt(value, 10, 64)
 		case "fps":
 			fps, _ = strconv.ParseFloat(value, 64)
+		case "total_size": // N/A if ffmpeg writes no file
+			if size, err := strconv.ParseInt(value, 10, 64); err == nil {
+				written(size)
+			}
 		case "progress": // the last line of each report
 			p := encodingProgress(done, fps, video)
-			if stage != StageEncoding {
+			p.Stage = stage
+			if stage != StageEncoding && stage != StageCopying {
 				// The encoding is over, so its percentage stays at 100.
 				p = Progress{Stage: stage, Percent: 100, RemainingSeconds: p.RemainingSeconds}
 			}

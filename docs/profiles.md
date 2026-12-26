@@ -4,10 +4,12 @@ A `TranscodeProfile` says how to convert. A `MediaLibrary` names the profile tha
 
 [example-all-options.yaml](../profiles/example-all-options.yaml) shows every option of a
 profile, with a comment for each. The other encoders have examples of their own:
-[AV1](../profiles/example-av1.yaml), [H.264](../profiles/example-h264.yaml) and
-[VP9](../profiles/example-vp9.yaml).
+[AV1](../profiles/example-av1.yaml), [H.264](../profiles/example-h264.yaml),
+[VP9](../profiles/example-vp9.yaml), [ProRes](../profiles/example-prores.yaml),
+[FFV1](../profiles/example-ffv1.yaml) and [Copy](../profiles/example-copy.yaml).
 
-- [Encoders](#encoders): [H.265](#h265), [AV1](#av1), [H.264](#h264), [VP9](#vp9)
+- [Encoders](#encoders): [H.265](#h265), [AV1](#av1), [H.264](#h264), [VP9](#vp9),
+  [ProRes](#prores), [FFV1](#ffv1), [Copy](#copy)
 - [Audio](#audio)
 - [MKV or MP4](#mkv-or-mp4)
 - [HDR](#hdr)
@@ -23,9 +25,12 @@ profile, with a comment for each. The other encoders have examples of their own:
 | `svtav1` | AV1 | the smallest files, for new devices |
 | `x264` | H.264 (AVC) | old devices |
 | `vp9` | VP9 | devices that play VP9 but not AV1 |
+| `prores` | ProRes | editing; the files are many times larger |
+| `ffv1` | FFV1 | archives: every pixel stays the same, but the files are very large |
+| `copy` | the same as before | another container without a new encoding |
 
-A profile has exactly one of these blocks. The `crf` sets the quality: lower looks better
-and makes larger files. Its numbers mean different things for each encoder.
+A profile has exactly one of these blocks. In the first four, the `crf` sets the quality: lower
+looks better and makes larger files. Its numbers mean different things for each encoder.
 
 ### H.265
 
@@ -119,6 +124,160 @@ Prefer `container: mkv`. MP4 works, and ffmpeg reads the result without problems
 players were tested, and not all of them expect VP9 in MP4. Try a few files with your own
 devices first.
 
+### ProRes
+
+Use the block `prores`:
+
+```yaml
+  container: mov
+  video:
+    prores:
+      profile: Standard        # Proxy, LT, Standard or HQ
+    interlaced: Deinterlace
+  audio:
+    convertLossless: { codec: pcm }
+    convertLossy: { from: [aac, ac3, eac3, dts, mp2, mp3, opus, vorbis], codec: pcm }
+  resources:
+    scratch: 150Gi             # required
+```
+
+ProRes is for programs that edit videos. It stores each picture on its own, so such a program can
+jump to any of them at once. **Do not use it for a collection to watch, or to save space**: the
+result cannot look better than the original, and is many times larger. This is the
+most that one hour of video needs, without the sound:
+
+| `profile` | 1080p, 25 pictures per second | Compared with H.264 of 8 Mbit/s |
+|---|---|---|
+| `Proxy` | 19 GB | 5 times |
+| `LT` | 41 GB | 11 times |
+| `Standard` | 59 GB | 16 times |
+| `HQ` | 88 GB | 24 times |
+
+4K needs four times as much, and 50 pictures per second twice as much. Simple pictures need less.
+In a test with difficult pictures, the VMAF score was 91 for `HQ`, 87 for `Standard`, 82 for `LT`
+and 65 for `Proxy`; with simpler ones, it was 93 or more for all.
+
+Because of these sizes, `resources.scratch` is required, see [CPU and memory](#cpu-and-memory).
+The share needs the space too, and also keeps the original in the trash for a while.
+
+- There is no `pixelFormat`. The result always has 10 bits and 4:2:2, which is twice as much
+  colour detail as most videos have. Sources with more, such as 4:4:4, lose the rest.
+- Videos stored as RGB, such as some screen recordings, and videos that can have transparent parts
+  are refused. So are videos without any colour channel, and those whose pixel format or colour
+  matrix ffkube does not know.
+- A file that is marked as interlaced is refused, unless the profile has `interlaced:
+  Deinterlace`. An interlaced file without that mark is only noticed with `Deinterlace` or
+  `Refuse`. With `Ignore` it is converted, and the colours of moving things suffer.
+- Colours keep their labels, and videos with the full colour range get the usual, limited one. A
+  video without labels stays without them.
+- `hdr: Keep` works in MOV and MKV.
+- `minSavingPercent` keeps the original video if it is ProRes already and would hardly get
+  smaller.
+
+Prefer `container: mov`. MKV works, but not all programs for editing open it; ProRes in MP4 is
+refused. ffmpeg reads the results without problems, but no program for editing was tested. Try a
+few files with yours first.
+
+### FFV1
+
+Use the block `ffv1`. It has no options:
+
+```yaml
+  container: mkv
+  video:
+    ffv1: {}
+  resources:
+    scratch: 200Gi     # local disk for one result, required
+```
+
+FFV1 is lossless: the result has exactly the pixels of the original. It is made for
+archives, and the Library of Congress prefers it in MKV files. Use it for videos that are stored
+uncompressed or nearly so, such as captures from tape or DV.
+
+**Do not use it for normal films, series or recordings.** H.264 and H.265 files become many
+times larger and look no better, because what they have lost does not come back. Few
+TVs and phones play FFV1. In small tests with generated videos:
+
+| Original | Size of the FFV1 video |
+|---|---|
+| uncompressed, 10 bits (v210) | a third |
+| DV | three quarters |
+| ProRes 422 HQ | 2 times larger |
+| MPEG-2 | 5 to 6 times larger |
+| H.264, H.265 | 9 to 44 times larger |
+
+`resources.scratch` must have room for the largest result. A conversion that needs more stops,
+and the file stays where it is.
+
+ffkube always proves the result. It decodes the finished file and compares a checksum of all
+pixels with one of the original. This is the stage `Comparing`; it takes about as long as the
+encoding. Only then does the original move to the trash. The original is refused, and stays
+where it is, if
+
+- ffmpeg reports damage in it. It would repair the pictures, and the archive would have the
+  repairs without a sign of them. Recordings that begin in the middle of a scene count as damaged
+- its size or pixel format changes on the way, as in some TV recordings
+- it has frames that players do not show, for example because it was trimmed without encoding
+- it has a pixel format that FFV1 would store differently, such as 8-bit RGB
+
+`video.copy` keeps such files as they are. The proof has a limit: some damage, above all in H.265,
+is decoded without any message. The result then has the same wrong pixels as the original.
+
+`pixelFormat`, `maxWidth`, `interlaced` and `vmaf` are not allowed, because nothing may change.
+Interlaced videos stay interlaced and keep their label. HDR10 needs `hdr: Keep`, as with the other encoders.
+Closed captions inside the video data, as in American TV, are lost. Subtitle tracks are kept.
+Audio is copied unless the profile converts it.
+
+### Copy
+
+Use the block `copy` to change only the container, for example from MKV to MP4:
+
+```yaml
+  container: mp4
+  video:
+    copy: {}
+```
+
+The video stays exactly as it is. There is no loss of quality, and it needs little CPU and
+memory; most of the time goes into reading and writing the file. The rules for audio,
+subtitles and attachments work as with an encoder. A file that already has the right
+container, and from which the profile would not remove or convert anything, is moved to the
+output unchanged.
+
+Do not use it to save space, because the video keeps its size. It also does not help a
+device that cannot play the video format itself.
+
+What each container can take:
+
+| Video | `mkv` | `mp4` | `mov` |
+|---|---|---|---|
+| H.264, H.265, MPEG-2, MPEG-4 | yes | yes | yes |
+| AV1, VP9 | yes | yes | no |
+| ProRes, DNxHD, Motion JPEG | yes | no | yes |
+| VP8, FFV1, Theora, VC-1, WMV 7 and 8, MS-MPEG-4, Flash video | yes | no | no |
+| HDR10, HLG | yes | yes | yes |
+| HDR10+ in H.265 | yes | yes | yes |
+| HDR10+ in VP9 | yes | no | no |
+| Dolby Vision profile 8 | yes | yes | no |
+| Dolby Vision profile 5 and 7 | yes | no | no |
+| Transparent, 3D and 360 degree videos | yes | no | no |
+
+Everything else is refused, and the file stays where it is. For some of these, ffmpeg would
+write a file without an error, but with something missing. These are refused too:
+
+- Files that do not say when each frame is shown. Many AVI files and some DVD files (MPG,
+  VOB) are like this. They need an encoder.
+- Files from a cutting tool with frames that players must skip, into MKV. MP4 and MOV can
+  store that.
+- H.265 recordings whose settings change on the way, into MP4 and MOV. To find these, every
+  H.265 file for MP4 or MOV is read once more, in report mode too.
+
+Before the original moves to the trash, the copy must have the same number of frames, at the
+same times, with the same checksum. Sound must not have moved against the picture, and
+colours, HDR data, pixel shape and rotation must be the same. Cover pictures are lost, as
+with an encoder. No TVs or phones were tested, so try a few files with yours first.
+[example-copy.yaml](../profiles/example-copy.yaml) is a complete profile.
+
 ## Audio
 
 Audio is copied unless the profile says otherwise:
@@ -139,6 +298,11 @@ Atmos and DTS:X lose their height information in every conversion, also to FLAC.
 | `aac` | playing almost everywhere |
 | `ac3`, `eac3` | receivers and soundbars; at most 5.1, so 7.1 is mixed down |
 | `flac` | keeping lossless sound, for example instead of PCM; has no bitrate |
+| `pcm` | editing: uncompressed and large; not in MP4; has no bitrate |
+
+`pcm` gets as many bits as the original has: 16, 24 or 32, or floating point. Compressed tracks
+such as AAC get 24 bits. `flac` stores at most 24 bits here. A track with more is copied with a
+warning, or the file is refused if the container cannot store that track.
 
 `maxChannels: 2` mixes to stereo, `6` to 5.1. The result is quieter than the original, so
 that loud scenes are not distorted.
@@ -156,8 +320,9 @@ stereo track of its language, and gets none itself; they are recognised by their
 
 ## MKV or MP4
 
-The result is an MKV file, or an MP4 file with `container: mp4`. MP4 plays on more
-devices, but it cannot store everything:
+The result is an MKV file, or an MP4 file with `container: mp4`. MP4 plays on more devices, but it
+cannot store everything. `container: mov` is a relative of MP4 for programs that edit videos, see
+[below](#mov).
 
 | In the original | In MP4 |
 |---|---|
@@ -178,6 +343,18 @@ text, because their words are kept.
 The original with all its tracks stays in the trash until the retention ends. Files
 that `skip` selects are moved unchanged, so an MKV file stays one.
 
+### MOV
+
+`container: mov` stores H.265, H.264 and ProRes, but not AV1 and VP9. Subtitles and fonts are
+treated as in MP4. These things differ:
+
+- PCM is stored as it is. Opus, FLAC and DTS are not: without a matching `convertLossless` or
+  `convertLossy`, the file is refused.
+- MOV has an old list of languages, and some are missing, such as Norwegian Bokmål (`nob`). Such a
+  track stays, but without its language, and there is a warning.
+- The marks "forced" of subtitles and "commentary" of audio get lost without a warning. The titles
+  of the tracks stay.
+
 ## HDR
 
 HDR10 videos are refused unless the profile keeps them, which needs 10-bit output:
@@ -189,7 +366,7 @@ HDR10 videos are refused unless the profile keeps them, which needs 10-bit outpu
 ```
 
 The result must then have the same colour tags and brightness data, or the original
-stays. HDR10+, HLG and Dolby Vision are not supported yet. A refused file fails with that
+stays. HDR10+, HLG and Dolby Vision cannot be encoded yet, only [copied](#copy). A refused file fails with that
 message and stays where it is, unless the profile only moves it. VMAF was made for
 normal videos, so its score says little about HDR.
 
@@ -243,6 +420,9 @@ The original only moves to the trash after the result has passed its checks. The
     minSavingPercent: 5      # keeps an H.265 video if converting it again saves less
 ```
 
+There is one exception to `minSavingPercent`: if the original video cannot be copied into the
+container without a loss, see [Copy](#copy), the new video is kept, with a warning.
+
 To see how close the new video looks to the original, add this to a profile:
 
 ```yaml
@@ -274,3 +454,23 @@ so. Changes apply to conversions that start later. As a starting point, x265 wit
 1.3 GiB for 1080p with preset 5, and 2.8 GiB for 4K with preset 7. Lower presets may need more.
 x264 with preset `slow` and 6 cores used 0.7 GiB for 1080p; 4K was not measured.
 VP9 with 6 threads used 0.4 GiB for 1080p; 4K was not measured.
+
+### Local disk
+
+Each result is first written to the local disk of the worker, and only copied to the share after
+its checks. Normally the space follows from the size of the source. For results that are much
+larger, set it yourself; ProRes and FFV1 require it:
+
+```yaml
+spec:
+  resources:
+    scratch: 150Gi
+```
+
+Only workers with this much local disk convert the files of this profile. A result
+can use 95% of it. If it gets larger, the conversion stops, the file fails with a message that
+names `resources.scratch`, and the original stays where it is.
+
+With ProRes, the message also says how much would be enough. If even black pictures would not fit,
+the file is refused before the encoding. That limit is low, so most files that are too large are
+only stopped on the way. Report mode warns about every file that might not fit.

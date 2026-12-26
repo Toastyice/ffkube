@@ -6,6 +6,32 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
+## Unreleased
+
+- ProRes for editing, in the block `prores` with the profiles Proxy, LT, Standard and HQ. Its
+  files are many times larger than the source, so the profile must say how much local disk
+  a result may use, in `resources.scratch`
+- Lossless FFV1 for archives, in the block `video.ffv1`. Every result is decoded again and
+  compared with the original, pixel by pixel. Needs `resources.scratch`
+- `video.copy: {}` changes only the container and leaves the video as it is. The copy must
+  have the same frames, times and checksum. Files that would lose something are refused
+- `minSavingPercent` no longer keeps an original video that cannot be copied without a loss,
+  and checks the copy as strictly as `video.copy`
+- A recording that starts in the middle of a scene keeps its first frames when its video is
+  copied
+- MOV files for programs that edit videos, with `container: mov`, and uncompressed audio with
+  the codec `pcm`
+- `resources.scratch` in a profile sets the local disk for a result. A conversion of any kind
+  that gets too large for its disk now stops with a message, instead of being removed by
+  Kubernetes and tried again
+- Fixed: `convertLossless` to `flac` cut audio with 32 bits or floating point to 24 bits. Such
+  tracks are now copied with a warning, or the file is refused
+- Fixed: if `minSavingPercent` kept the original video, some H.265 recordings (`.ts`) were
+  damaged in MP4 without a message
+- Fixed: a finished HDR10 conversion was thrown away if the original did not name its colour
+  range
+- MKV refuses a few rare kinds of PCM that ffmpeg cannot store there, instead of trying again
+
 ## 0.1.0-rc.1
 
 A test release of the first version, in use on one cluster. Try it with copies of your files

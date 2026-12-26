@@ -45,11 +45,15 @@ type Plan struct {
 	Height       int
 	Scaled       bool // to a smaller size
 	Deinterlaced bool
-	Progressive  bool // the result must not be marked as interlaced
-	PixelFormat  string
+	Progressive  bool    // the result must not be marked as interlaced
+	PixelFormat  string  // expected in the result; empty if it is not checked
+	Unchanged    bool    // every pixel must be the same as in the source
+	Lossless     bool    // and that must be proven, see SourceHashArgs
 	frames       float64 // of the result, for each one of the source
 	filter       string  // changes the picture; empty if it stays
 	container    container
+	// What the encoder needs besides the options of its stream, see encoding.
+	inputArgs, outputArgs []string
 }
 
 // Frames is how many video frames the result should have. It can differ by one or
@@ -86,6 +90,12 @@ func Moves(info *media.Info, video media.Stream, spec *v1alpha1.TranscodeProfile
 	return s != nil && slices.Contains(s.Codecs, video.Codec) && info.Size < s.MaxSize.Value()
 }
 
+// ChecksPictures reports whether the profile wants to know if a video is really
+// interlaced, whatever its label says. An empty setting does not.
+func ChecksPictures(spec *v1alpha1.VideoSpec) bool {
+	return spec.Interlaced == v1alpha1.InterlacedRefuse || spec.Interlaced == v1alpha1.InterlacedDeinterlace
+}
+
 // Build applies the profile to a probed file.
 func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (*Plan, error) {
 	video, err := MainVideo(info)
@@ -100,7 +110,13 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 		return &Plan{Move: true, Reason: fmt.Sprintf("already %s and smaller than %s", video.Codec, spec.Skip.MaxSize.String())}, nil
 	}
 
+	if spec.Video.Copy != nil && nothingToDo(info, video, spec) {
+		return &Plan{Move: true, Reason: "already " + containers[spec.Container].name + ", and the profile changes nothing"}, nil
+	}
+
 	switch hdr := video.HDR(); {
+	case spec.Video.Copy != nil:
+		// The data is copied with the video. checkOutput looks for it in the result.
 	case hdr == media.HDR10 && spec.Video.HDR != v1alpha1.HDRKeep:
 		return nil, fmt.Errorf("%w: the video is HDR10, and the profile does not have hdr: Keep", ErrUnsupported)
 	case hdr != "" && hdr != media.HDR10:
@@ -109,7 +125,7 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 		return nil, fmt.Errorf("%w: the video is %s, which ffkube cannot convert yet", ErrUnsupported, hdr)
 	}
 
-	checked := spec.Video.Interlaced != v1alpha1.InterlacedIgnore
+	checked := ChecksPictures(&spec.Video)
 	fields := unchecked(video)
 	if checked {
 		fields = scanOf(video)
@@ -137,12 +153,12 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 		_, n := fields.deinterlace(spec.Video.Deinterlace)
 		fps *= n
 	}
-	enc, err := encodingFor(&spec.Video, width, result, cmp.Or(fps, 25), opt)
+	enc, err := encodingFor(&spec.Video, video, format, result, cmp.Or(fps, 25), opt)
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{PixelFormat: spec.Video.PixelFormat, Progressive: checked, frames: 1, container: format}
-	if fields.warning != "" {
+	p := &Plan{Progressive: checked, frames: 1, container: format}
+	if fields.warning != "" && !enc.unchanged { // else it stays interlaced, and that is fine
 		p.Warning = append(p.Warning, fields.warning)
 	}
 	p.addVideo(video, enc, &spec.Video, fields)
@@ -175,7 +191,7 @@ func (p *Plan) setLanguages() {
 	for i := range p.Outputs {
 		o := &p.Outputs[i]
 		o.Language = o.Source.Language()
-		if p.container.threeLetters && !threeLetters.MatchString(o.Language) {
+		if _, ok := p.container.languageCode(o.Language); !ok {
 			p.Warning = append(p.Warning, fmt.Sprintf("%s loses its language, because %s cannot store %q", Describe(o.Source), p.container.name, o.Language))
 			o.Language = "und"
 		}
@@ -193,6 +209,18 @@ func (p *Plan) drop(s media.Stream, why string) {
 }
 
 func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, fields scan) {
+	p.PixelFormat, p.inputArgs, p.outputArgs = enc.pixelFormat, enc.inputArgs, enc.outputArgs
+	p.Lossless = enc.lossless
+	if enc.unchanged {
+		p.Unchanged, p.Progressive = true, false
+		p.Width, p.Height = s.Width, s.Height
+		o := Output{Source: s, Encoder: enc.encoder, Codec: enc.codec, Args: enc.args, Reason: enc.reason}
+		if !o.Copied() {
+			o.ClearTag = staleTags(s)
+		}
+		p.Outputs = append(p.Outputs, o)
+		return
+	}
 	maxWidth := int(spec.MaxWidth)
 	width, height := s.ShownSize()
 	args, reason := enc.args, enc.reason
@@ -228,16 +256,26 @@ func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, 
 	})
 }
 
+// LosesParameterSets reports whether a copy of the video would become unreadable if
+// its parameter sets change on the way: the settings that a player needs for
+// decoding. With the tag hvc1, only those at the start of the file are kept.
+func (p *Plan) LosesParameterSets() bool {
+	return p.container.videoTags[p.Video().Source.Codec] == "hvc1"
+}
+
 // KeepVideo returns the same plan with the original video stream copied.
 func (p *Plan) KeepVideo(reason string) *Plan {
 	c := *p
 	c.Outputs = slices.Clone(p.Outputs)
+	enc, _ := copyVideo(p.Outputs[0].Source, p.container) // for the error, see CopyProblem
 	c.Outputs[0] = copyOf(p.Outputs[0].Source, reason)
+	c.Outputs[0].Args = enc.args
 	c.Outputs[0].Language = p.Outputs[0].Language
 	// A copy keeps the stored size, also if the video is to be turned for display.
 	c.Width, c.Height = p.Outputs[0].Source.Width, p.Outputs[0].Source.Height
 	c.frames = 1
 	c.Scaled, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, ""
+	c.Unchanged, c.inputArgs, c.outputArgs = true, enc.inputArgs, enc.outputArgs
 	return &c
 }
 
@@ -355,8 +393,9 @@ func staleTags(s media.Stream) []string {
 // nothing.
 func (p *Plan) Args(input, output string) []string {
 	args := []string{"-hide_banner", "-nostdin", "-y", "-v", "warning", "-nostats", "-progress", "pipe:1",
-		"-protocol_whitelist", "file", // a crafted file must not open network addresses
-		"-i", "file:" + input}
+		"-protocol_whitelist", "file"} // a crafted file must not open network addresses
+	args = append(args, p.inputArgs...)
+	args = append(args, "-i", "file:"+input)
 	for _, o := range p.Outputs {
 		args = append(args, "-map", "0:"+strconv.Itoa(o.Source.Index))
 	}
@@ -372,14 +411,16 @@ func (p *Plan) Args(input, output string) []string {
 		for _, t := range o.ClearTag {
 			args = append(args, "-metadata:s:"+n, t+"=")
 		}
-		if p.container.threeLetters {
-			args = append(args, "-metadata:s:"+n, "language="+o.Language)
+		if p.container.language != nil {
+			code, _ := p.container.languageCode(o.Language)
+			args = append(args, "-metadata:s:"+n, "language="+code)
 		}
 		if tag := p.container.videoTags[o.Codec]; tag != "" {
 			args = append(args, "-tag:"+n, tag)
 		}
 	}
 	args = append(args, p.container.args...)
+	args = append(args, p.outputArgs...)
 	return append(args, "-f", p.container.muxer, "file:"+output)
 }
 

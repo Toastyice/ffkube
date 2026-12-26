@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -456,6 +457,69 @@ func TestResourcesFor(t *testing.T) {
 		}
 		if disk := r.Requests.StorageEphemeral().Value(); disk != 6*gib {
 			t.Errorf("%s: %d bytes of disk", tc.name, disk)
+		}
+	}
+}
+
+// The converter must stop before Kubernetes removes its pod, and a node must be able
+// to give what the volume may use if the profile says how much that is.
+func TestLocalDisk(t *testing.T) {
+	o := Options{CPURequest: resource.MustParse("2"), MemoryRequest: resource.MustParse("3Gi"), MemoryLimit: resource.MustParse("8Gi")}
+	for _, tc := range []struct {
+		scratch         string
+		source          int64
+		request, volume int64
+	}{
+		{"", 5 * gib, 6 * gib, 11 * gib},
+		{"", 0, gib, gib},
+		{"1Gi", 5 * gib, gib, gib},
+		{"500Gi", 5 * gib, 500 * gib, 500 * gib},
+	} {
+		prof := &v1alpha1.TranscodeProfile{}
+		if tc.scratch != "" {
+			prof.Spec.Resources.Scratch = new(resource.MustParse(tc.scratch))
+		}
+		job, err := newJob(&o, &v1alpha1.Transcode{Spec: v1alpha1.TranscodeSpec{SourceBytes: tc.source}}, &v1alpha1.MediaLibrary{}, prof)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pod := job.Spec.Template.Spec
+		c := pod.Containers[0]
+		if got := c.Resources.Requests.StorageEphemeral().Value(); got != tc.request {
+			t.Errorf("scratch %q: requests %d, want %d", tc.scratch, got, tc.request)
+		}
+		if limit, ok := c.Resources.Limits[corev1.ResourceEphemeralStorage]; ok {
+			t.Errorf("scratch %q: a second limit of %s could be reached first", tc.scratch, limit.String())
+		}
+		volume := pod.Volumes[1].EmptyDir.SizeLimit.Value()
+		if volume != tc.volume {
+			t.Errorf("scratch %q: the volume has %d, want %d", tc.scratch, volume, tc.volume)
+		}
+		guard := int64(0)
+		for _, a := range c.Args {
+			if v, ok := strings.CutPrefix(a, "--scratch-limit="); ok {
+				guard, _ = strconv.ParseInt(v, 10, 64)
+			}
+		}
+		if guard > volume*96/100 || guard < volume*90/100 {
+			t.Errorf("scratch %q: the converter stops at %d of %d", tc.scratch, guard, volume)
+		}
+	}
+}
+
+func TestDescribeSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		source, output int64
+		want           string
+	}{
+		{100, 57, "a.mkv: converted, saved 43%"},
+		{100, 420, "a.mkv: converted, 4.2 times larger"},
+		{100, 0, "a.mkv: no result"},
+	} {
+		tr := &v1alpha1.Transcode{Spec: v1alpha1.TranscodeSpec{Source: "a.mkv", SourceBytes: tc.source},
+			Status: v1alpha1.TranscodeStatus{Action: "converted", OutputBytes: tc.output, Message: "no result"}}
+		if got := describeSuccess(tr); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}
 }

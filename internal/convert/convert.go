@@ -38,7 +38,7 @@ var (
 
 // Permanent reports whether retrying the same file is pointless.
 func Permanent(err error) bool {
-	for _, target := range []error{ErrBadInput, ErrVerify, ErrExists, ErrGone, ErrReplaced, plan.ErrUnsupported, media.ErrUnreadable} {
+	for _, target := range []error{ErrBadInput, ErrVerify, ErrExists, ErrGone, ErrReplaced, ErrTooLarge, plan.ErrUnsupported, media.ErrUnreadable} {
 		if errors.Is(err, target) {
 			return true
 		}
@@ -51,6 +51,9 @@ type Converter struct {
 	FFprobe string
 	Threads int
 	Log     *slog.Logger
+	// ScratchLimit is how many bytes a conversion may have in the scratch folder at
+	// the same time. 0 means no limit.
+	ScratchLimit int64
 	// Progress is called at every new stage and while encoding. Optional.
 	Progress func(Progress)
 }
@@ -103,7 +106,7 @@ func (c *Converter) Plan(ctx context.Context, path string, p *v1alpha1.Transcode
 	}
 	// This takes some seconds, so only if it matters. Build reports the error.
 	video, err := plan.MainVideo(info)
-	if err == nil && p.Spec.Video.Interlaced != v1alpha1.InterlacedIgnore && !plan.Moves(info, video, &p.Spec) {
+	if err == nil && plan.ChecksPictures(&p.Spec.Video) && !plan.Moves(info, video, &p.Spec) {
 		fields, err := c.prober().CountFields(ctx, info, video)
 		if err != nil {
 			return info, nil, err
@@ -111,6 +114,17 @@ func (c *Converter) Plan(ctx context.Context, path string, p *v1alpha1.Transcode
 		for i := range info.Streams {
 			if info.Streams[i].Index == video.Index {
 				info.Streams[i].Fields = fields
+			}
+		}
+	}
+	if err == nil && plan.NeedsParameterSets(info, video, &p.Spec) {
+		changes, err := c.prober().ParameterSetsChange(ctx, path, video)
+		if err != nil {
+			return info, nil, err
+		}
+		for i := range info.Streams {
+			if info.Streams[i].Index == video.Index {
+				info.Streams[i].SetsChange = changes
 			}
 		}
 	}
@@ -218,6 +232,11 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	if err := checkComplete(info, tracks, drift); err != nil {
 		return nil, err
 	}
+	if !pl.Move && pl.Video().Copied() {
+		if err := checkCopyable(pl, tracks); err != nil {
+			return nil, err
+		}
+	}
 	if info.Duration == 0 {
 		st.Warnings = append(st.Warnings, "the source header has no duration, so a cut-off file cannot be detected")
 	}
@@ -226,6 +245,9 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	action := "moved"
 	if !pl.Move {
 		action = "converted"
+		if err := c.checkProResSize(pl, &req.Profile.Spec, tracks); err != nil {
+			return nil, err
+		}
 		scratch, err := os.MkdirTemp(req.Scratch, "ffkube-")
 		if err != nil {
 			return nil, err
@@ -233,7 +255,7 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 		defer os.RemoveAll(scratch)
 		encoded, err = c.encode(ctx, scratch, info, tracks, pl, &req.Profile.Spec, st)
 		if err != nil {
-			return nil, err
+			return nil, proresHint(err, pl, &req.Profile.Spec, tracks)
 		}
 		if v := req.Profile.Spec.Verify.VMAF; v != nil && !st.VideoKept {
 			st.VMAF, err = c.score(ctx, scratch, info, tracks, pl, encoded, st.Frames, v.EveryNthFrame)
@@ -283,7 +305,7 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 	}
 	video := pl.Video()
 	want := spec.Verify.MinSavingPercent
-	if want == 0 || video.Source.Codec != video.Codec || pl.Scaled || pl.Deinterlaced {
+	if want == 0 || video.Copied() || video.Source.Codec != video.Codec || pl.Scaled || pl.Deinterlaced {
 		return out, nil
 	}
 	oldBytes, newBytes := src[video.Source.Index].Bytes, got[0].Bytes
@@ -291,10 +313,40 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 	if saved >= float64(want) {
 		return out, nil
 	}
+	reason := fmt.Sprintf("re-encoding saved %.1f%% of the video, less than %d%%", saved, want)
+	if saved < 0 {
+		reason = fmt.Sprintf("the re-encoded video is %s than the original, instead of saving %d%%", SizeChange(oldBytes, newBytes), want)
+	}
+	problem := pl.CopyProblem()
+	if problem == nil {
+		problem = checkCopyable(pl, src)
+	}
+	if problem != nil {
+		c.Log.Info("keeping the new video", "reason", problem)
+		st.Warnings = append(st.Warnings, reason+"; kept the new video, because the original cannot be copied without a loss")
+		return out, nil
+	}
+	if pl.LosesParameterSets() {
+		changes, err := c.prober().ParameterSetsChange(ctx, info.Path, video.Source)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		// The encoded file is verified. A copy could be damaged without any message.
+		why := ""
+		if err != nil {
+			c.Log.Warn("cannot read the parameter sets of the original video", "error", err)
+			why = "it is not certain that the container can store the original video"
+		} else if changes {
+			why = "the original video changes its settings on the way, which the container cannot store"
+		}
+		if why != "" {
+			st.Warnings = append(st.Warnings, reason+"; kept the new video, because "+why)
+			return out, nil
+		}
+	}
 	if err := os.Remove(out); err != nil {
 		return "", err
 	}
-	reason := fmt.Sprintf("re-encoding saved %.1f%% of the video, less than %d%%", saved, want)
 	c.Log.Info("keeping the original video", "reason", reason)
 	st.VideoKept = true
 	st.Warnings = append(st.Warnings, reason+"; kept the original video")
@@ -309,9 +361,21 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	began := time.Now()
 	track := src[video.Source.Index]
 	track.Packets = pl.Frames(track.Packets) // for the progress
-	warnings, err := c.runFFmpeg(ctx, StageEncoding, pl.Args(info.Path, out), track)
+	room, err := c.room(filepath.Dir(out))
 	if err != nil {
 		return nil, err
+	}
+	stage, args, hash := StageEncoding, pl.Args(info.Path, out), out+".source-hash"
+	switch {
+	case video.Copied():
+		// The checksum is a second output, so that the source is read only once.
+		stage, args = StageCopying, append(args, plan.HashArgs(video.Source, hash)...)
+	case pl.Lossless:
+		args = append(args, pl.SourceHashArgs(sourceHash(out))...)
+	}
+	warnings, err := c.runFFmpeg(ctx, stage, args, track, room)
+	if err != nil {
+		return nil, sourceError(err)
 	}
 	encoding := time.Since(began)
 	st.Warnings = append(st.Warnings, warnings...)
@@ -330,7 +394,26 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 		st.Frames = outTracks[0].Packets
 		st.AverageFPS = float64(st.Frames) / encoding.Seconds()
 	}
-	return outTracks, checkOutput(pl, src, outInfo, outTracks, spec.Verify.MaxDurationDrift.Duration)
+	if err := checkOutput(pl, src, outInfo, outTracks, spec.Verify.MaxDurationDrift.Duration); err != nil {
+		return nil, err
+	}
+	if video.Copied() {
+		if err := checkCopy(pl, src, outInfo, outTracks); err != nil {
+			return nil, err
+		}
+		if err := c.checkHash(ctx, hash, out, outInfo.Streams[0]); err != nil {
+			return nil, err
+		}
+		if w := hiddenStart(src[video.Source.Index], outTracks[outInfo.Streams[0].Index]); w != "" {
+			st.Warnings = append(st.Warnings, w)
+		}
+	}
+	if pl.Lossless { // also if the original video was kept instead of the encoded one
+		if err := c.checkLossless(ctx, pl, out, outInfo.Streams[0], src[video.Source.Index], outTracks[0]); err != nil {
+			return nil, err
+		}
+	}
+	return outTracks, nil
 }
 
 func describeVideo(info *media.Info) string {

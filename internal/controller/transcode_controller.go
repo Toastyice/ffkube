@@ -180,7 +180,7 @@ func (r *TranscodeReconciler) whyWaiting(ctx context.Context, t *v1alpha1.Transc
 	if err := r.List(ctx, &nodes, client.UnsafeDisableDeepCopy); err != nil {
 		return "", err
 	}
-	needs := r.Options.resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests
+	needs := r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests
 	return noNodeFor(r.Options.converting(nodes.Items), needs), nil
 }
 
@@ -499,11 +499,18 @@ func (r *TranscodeReconciler) announce(before, now *v1alpha1.Transcode) {
 	switch now.Status.Phase {
 	case v1alpha1.PhaseSucceeded:
 		observeFinished(now)
-		r.Events.Eventf(now, nil, corev1.EventTypeNormal, "Succeeded", "Convert", "%s: %s, saved %d%%", now.Spec.Source, now.Status.Action, now.Status.SavedPercent)
+		r.Events.Eventf(now, nil, corev1.EventTypeNormal, "Succeeded", "Convert", "%s", describeSuccess(now))
 	case v1alpha1.PhaseFailed:
 		observeFinished(now)
 		r.Events.Eventf(now, nil, corev1.EventTypeWarning, "Failed", "Convert", "%s: %.500s", now.Spec.Source, now.Status.Message)
 	}
+}
+
+func describeSuccess(t *v1alpha1.Transcode) string {
+	if t.Status.OutputBytes == 0 { // the result could not be read
+		return fmt.Sprintf("%s: %s", t.Spec.Source, t.Status.Message)
+	}
+	return fmt.Sprintf("%s: %s, %s", t.Spec.Source, t.Status.Action, convert.SizeChange(t.Spec.SourceBytes, t.Status.OutputBytes))
 }
 
 func (r *TranscodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
