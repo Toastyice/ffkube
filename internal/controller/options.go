@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ type Options struct {
 	MediaRoot string
 	// MediaClaim is the PersistentVolumeClaim of the same share, for Jobs.
 	MediaClaim string
+	// MoreClaims are further shares that a library can name. The operator sees each in
+	// a folder of ClaimsRoot with the name of the claim.
+	MoreClaims []string
+	ClaimsRoot string
 	Image      string
 	// PullSecrets are needed if the registry is private.
 	PullSecrets []corev1.LocalObjectReference
@@ -79,6 +84,20 @@ func ConverterImage(operator string) (string, error) {
 
 // isReport reports whether a Job only looks at its file.
 func isReport(j *batchv1.Job) bool { return j.Labels[labelMode] == string(v1alpha1.ModeReport) }
+
+// share returns the claim of a library, and where the operator itself sees it.
+func (o *Options) share(lib *v1alpha1.MediaLibrarySpec) (claim, root string, err error) {
+	switch {
+	case lib.Claim == "":
+		return o.MediaClaim, o.MediaRoot, nil
+	case lib.Claim == o.MediaClaim:
+		// Two spellings of one share would hide that the folders of two libraries overlap.
+		return "", "", fmt.Errorf("claim %s is the one of the operator, so leave out claim", lib.Claim)
+	case !slices.Contains(o.MoreClaims, lib.Claim):
+		return "", "", fmt.Errorf("the operator does not have the claim %s; add it to media.moreClaims in the chart, or see --more-claims", lib.Claim)
+	}
+	return lib.Claim, filepath.Join(o.ClaimsRoot, lib.Claim), nil
+}
 
 // heldBack explains why a library in report mode does not start a file, or
 // returns "". A report could not judge an interrupted conversion, because its

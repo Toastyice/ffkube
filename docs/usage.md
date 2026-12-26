@@ -54,6 +54,17 @@ and does not know how much space a conversion would save.
 A library has one input folder. To convert from two, create two libraries: they
 may have the same `outputPath`, but each needs its own input, staging and trash.
 
+All four folders of a library are on one share. If you have several shares, name the claims of the others in
+the chart, such as `media.moreClaims: [nas2]`, and choose one in the library with `claim: nas2`. With
+Kustomize, set `--more-claims=nas2` in `config/default/deployment.yaml` and mount the claim at `/claims/nas2`.
+
+- The claims must be in the namespace of ffkube, and changing the list restarts the operator. Running
+  conversions go on.
+- The operator starts only while all shares can be mounted. Later, a share that does not answer holds up
+  only its own libraries.
+- Two claims for the same folder of a NAS look like two shares, so ffkube cannot notice that two libraries use the
+  same files. Do not do that.
+
 Folders below the input folder are kept in the output and the trash. Once the
 last file of such a folder is converted, the empty folder is removed from the
 input. A folder that still holds anything, such as a subtitle file, stays.

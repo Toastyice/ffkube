@@ -67,6 +67,14 @@ spec:
               MediaLibrarySpec paths are relative to the media share. The four folders
               must not overlap.
             properties:
+              claim:
+                description: |-
+                  Claim is the PersistentVolumeClaim of the media share with all four folders. Without
+                  it, this is the claim of the operator. The operator must know any other one, from
+                  media.moreClaims in the chart or its option --more-claims.
+                maxLength: 253
+                pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                type: string
               exclude:
                 description: |-
                   Exclude ignores files and folders below the input folder. They stay where

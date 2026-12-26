@@ -8,7 +8,8 @@ What you need:
 - A network share that all converting nodes can write to, such as NFS, as a
   `ReadWriteMany` PersistentVolumeClaim in the namespace of ffkube.
   [media-volume.yaml](../config/samples/media-volume.yaml) is an example.
-- All folders of a library on this one share: input, output, staging and trash.
+- All folders of a library on one share: input, output, staging and trash. Different libraries
+  can use [different shares](usage.md#folders).
 - Free local disk on the nodes: more than the size of the largest file. ProRes and FFV1
   need [much more](profiles.md#local-disk).
 

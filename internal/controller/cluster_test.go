@@ -150,7 +150,7 @@ func start(t *testing.T, ns string, program bool) *cluster {
 		t.Fatal(err)
 	}
 	c.opts = &Options{
-		Namespace: ns, MediaRoot: c.media, MediaClaim: "media", Image: "converter:test",
+		Namespace: ns, MediaRoot: c.media, MediaClaim: "media", MoreClaims: []string{"nas2"}, ClaimsRoot: t.TempDir(), Image: "converter:test",
 		CPURequest: resource.MustParse("5"), MemoryRequest: resource.MustParse("3Gi"), MemoryLimit: resource.MustParse("8Gi"),
 		RunAsUser: 1000, RunAsGroup: 1000, Retries: 1, JobDeadline: time.Hour, KeepSucceeded: time.Hour,
 		PollInterval: 500 * time.Millisecond, HTTP: &http.Client{Transport: progressStub{}},
@@ -158,7 +158,8 @@ func start(t *testing.T, ns string, program bool) *cluster {
 	c.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns,
 		Labels: map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}}})
 	operatorConfig := c.permissions(p.cfg)
-	c.volume()
+	c.volume("media")
+	c.volume("nas2")
 	for i := 1; i <= 3; i++ {
 		c.opts.Nodes = append(c.opts.Nodes, c.worker(i))
 		c.node(c.worker(i))
@@ -218,15 +219,15 @@ func (c *cluster) create(o client.Object) {
 }
 
 // volume creates an already bound claim, as there is no volume controller.
-func (c *cluster) volume() {
+func (c *cluster) volume(claim string) {
 	size := corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Ti")}
 	modes := []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany}
-	pv := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: c.ns}, Spec: corev1.PersistentVolumeSpec{
-		Capacity: size, AccessModes: modes, ClaimRef: &corev1.ObjectReference{Namespace: c.ns, Name: "media"},
+	pv := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: c.ns + "-" + claim}, Spec: corev1.PersistentVolumeSpec{
+		Capacity: size, AccessModes: modes, ClaimRef: &corev1.ObjectReference{Namespace: c.ns, Name: claim},
 		PersistentVolumeSource: corev1.PersistentVolumeSource{NFS: &corev1.NFSVolumeSource{Server: "nas", Path: "/media"}}}}
-	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "media", Namespace: c.ns,
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: claim, Namespace: c.ns,
 		Annotations: map[string]string{"pv.kubernetes.io/bind-completed": "yes"}},
-		Spec: corev1.PersistentVolumeClaimSpec{AccessModes: modes, VolumeName: c.ns, StorageClassName: new(""),
+		Spec: corev1.PersistentVolumeClaimSpec{AccessModes: modes, VolumeName: c.ns + "-" + claim, StorageClassName: new(""),
 			Resources: corev1.VolumeResourceRequirements{Requests: size}}}
 	c.create(pvc)
 	pv.Spec.ClaimRef.UID = pvc.UID

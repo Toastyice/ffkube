@@ -42,10 +42,12 @@ func run() error {
 		MemoryLimit:   resource.MustParse("8Gi"),
 	}
 	var retries int
-	var nodes, metricsAddr, probeAddr string
+	var nodes, moreClaims, metricsAddr, probeAddr string
 	flag.StringVar(&o.Namespace, "namespace", os.Getenv("POD_NAMESPACE"), "namespace to work in")
 	flag.StringVar(&o.MediaRoot, "media-root", "/media", "where the media share is mounted in this pod")
 	flag.StringVar(&o.MediaClaim, "media-claim", "media", "PersistentVolumeClaim of the media share")
+	flag.StringVar(&moreClaims, "more-claims", "", "further PersistentVolumeClaims that libraries can name, separated by commas; this pod must mount each at --claims-root/NAME")
+	flag.StringVar(&o.ClaimsRoot, "claims-root", "/claims", "folder with the mounts of --more-claims")
 	flag.StringVar(&o.Image, "converter-image", "", "image for conversion jobs (default: the one that belongs to this pod's image)")
 	flag.StringVar(&nodes, "nodes", "", "names of the nodes that convert, separated by commas (default: every node that accepts normal pods)")
 	flag.Var(quantity{&o.CPURequest}, "cpu", "CPU reserved for a conversion; it always uses idle cores beyond that")
@@ -63,11 +65,7 @@ func run() error {
 	flag.Parse()
 
 	o.Retries = int32(retries)
-	for name := range strings.SplitSeq(nodes, ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			o.Nodes = append(o.Nodes, name)
-		}
-	}
+	o.Nodes, o.MoreClaims = names(nodes), names(moreClaims)
 	switch {
 	case o.Namespace == "":
 		return fmt.Errorf("--namespace is required")
@@ -120,6 +118,16 @@ func run() error {
 		return err
 	}
 	return mgr.Start(ctrl.SetupSignalHandler())
+}
+
+func names(list string) []string {
+	var out []string
+	for name := range strings.SplitSeq(list, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // matchingConverter finds the converter image that belongs to this operator:

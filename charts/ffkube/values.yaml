@@ -13,6 +13,9 @@ media:
   # PersistentVolumeClaim of the media share, in the same namespace. It must be
   # ReadWriteMany if more than one node converts.
   claim: media
+  # Claims of further shares, for example [nas2]. A library chooses one with spec.claim.
+  # A change restarts the operator, and it only starts while all shares can be mounted.
+  moreClaims: []
 
 conversion:
   # Names of the nodes that convert. Empty: every node that accepts normal pods.

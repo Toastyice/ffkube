@@ -38,6 +38,12 @@ type MediaLibrarySpec struct {
 	// +kubebuilder:default=Convert
 	Mode LibraryMode `json:"mode,omitempty"`
 
+	// Claim is the PersistentVolumeClaim of the media share with all four folders. Without
+	// it, this is the claim of the operator. The operator must know any other one, from
+	// media.moreClaims in the chart or its option --more-claims.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	Claim string `json:"claim,omitempty"`
 	// +kubebuilder:validation:MinLength=1
 	InputPath string `json:"inputPath"`
 	// OutputPath may be the same for several libraries. An existing file is

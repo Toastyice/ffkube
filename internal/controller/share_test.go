@@ -66,8 +66,9 @@ func TestScanOfHungShare(t *testing.T) {
 
 func TestLibraryOnHungShare(t *testing.T) {
 	q, _ := queueWith(t, nil) // for its libraries
-	r := &LibraryReconciler{Client: q.Client, Options: &Options{Namespace: "n", MediaRoot: t.TempDir()}}
-	r.share.hung = make(chan struct{})
+	r := &LibraryReconciler{Client: q.Client, Options: &Options{Namespace: "n", MediaRoot: t.TempDir(), MoreClaims: []string{"nas2"}, ClaimsRoot: t.TempDir()}}
+	hung := make(chan struct{})
+	r.shares = map[string]*shareScan{"": {hung: hung}}
 	key := client.ObjectKey{Namespace: "n", Name: "a"}
 	ready := func() *metav1.Condition {
 		t.Helper()
@@ -83,7 +84,23 @@ func TestLibraryOnHungShare(t *testing.T) {
 	if c := ready(); c == nil || c.Status != metav1.ConditionFalse || c.Reason != "ShareNotAnswering" {
 		t.Errorf("%+v", c)
 	}
-	close(r.share.hung)
+	moveTo := func(claim string) {
+		t.Helper()
+		var lib v1alpha1.MediaLibrary
+		if err := q.Get(t.Context(), key, &lib); err != nil {
+			t.Fatal(err)
+		}
+		lib.Spec.Claim = claim
+		if err := q.Update(t.Context(), &lib); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moveTo("nas2")
+	if c := ready(); c == nil || c.Reason != "ScanFailed" {
+		t.Errorf("held up by another share: %+v", c)
+	}
+	moveTo("")
+	close(hung)
 	if c := ready(); c == nil || c.Reason != "ScanFailed" { // the folder is missing, so it was really read
 		t.Errorf("%+v", c)
 	}

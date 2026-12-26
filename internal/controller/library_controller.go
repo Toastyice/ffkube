@@ -35,8 +35,8 @@ type LibraryReconciler struct {
 	Options *Options
 
 	// Only touched by the single worker of this controller.
-	files map[types.NamespacedName]settler
-	share shareScan
+	files  map[types.NamespacedName]settler
+	shares map[string]*shareScan // by claim, so that one hung share does not stop the others
 }
 
 func (r *LibraryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -81,6 +81,10 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if lib.Spec.Suspend {
 		return "Suspended", "suspended", nil
 	}
+	claim, media, err := r.Options.share(&lib.Spec)
+	if err != nil {
+		return "InvalidClaim", err.Error(), nil
+	}
 	if err := checkPaths(&lib.Spec); err != nil {
 		return "InvalidPaths", err.Error(), nil
 	}
@@ -110,8 +114,14 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if err != nil {
 		return "InvalidSchedule", err.Error(), nil
 	}
-	root, spec := filepath.Join(r.Options.MediaRoot, lib.Spec.InputPath), lib.Spec.DeepCopy() // a stuck scan may outlive lib
-	found, err := r.share.run(ctx, func(ctx context.Context, step func()) (*scanned, error) {
+	root, spec := filepath.Join(media, lib.Spec.InputPath), lib.Spec.DeepCopy() // a stuck scan may outlive lib
+	if r.shares[claim] == nil {
+		if r.shares == nil {
+			r.shares = map[string]*shareScan{}
+		}
+		r.shares[claim] = &shareScan{}
+	}
+	found, err := r.shares[claim].run(ctx, func(ctx context.Context, step func()) (*scanned, error) {
 		return scan(ctx, root, spec, exclude, time.Now(), step)
 	})
 	if errors.Is(err, errShareSilent) {

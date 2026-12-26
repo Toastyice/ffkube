@@ -33,6 +33,9 @@ spec:
           {{- end }}
           args:
             - {{ printf "--media-claim=%s" .Values.media.claim | quote }}
+            {{- with .Values.media.moreClaims }}
+            - {{ printf "--more-claims=%s" (join "," .) | quote }}
+            {{- end }}
             {{- with include "ffkube.priorityClass" . }}
             - {{ printf "--priority-class=%s" . | quote }}
             {{- end }}
@@ -68,9 +71,16 @@ spec:
             capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: media, mountPath: /media, readOnly: true }
+            {{- range $i, $claim := .Values.media.moreClaims }}
+            - { name: media-{{ $i }}, mountPath: {{ printf "/claims/%s" $claim | quote }}, readOnly: true }
+            {{- end }}
       volumes:
         - name: media
           persistentVolumeClaim: { claimName: {{ .Values.media.claim | quote }} }
+        {{- range $i, $claim := .Values.media.moreClaims }}
+        - name: media-{{ $i }}
+          persistentVolumeClaim: { claimName: {{ $claim | quote }} }
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

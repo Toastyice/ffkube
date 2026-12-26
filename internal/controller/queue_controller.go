@@ -87,6 +87,9 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		// The status of the library or the Transcode explains each of these.
 		lib := libraries[t.Spec.Library]
 		prof := profiles[lib.Spec.ProfileRef.Name]
+		if _, _, err := r.Options.share(&lib.Spec); err != nil {
+			continue
+		}
 		if prof == nil || checkPaths(&lib.Spec) != nil || checkOverlap(lib, libs.Items) != nil || heldBack(t, lib) != "" || started[resultOf(t, lib)] {
 			continue
 		}
@@ -302,5 +305,5 @@ func resultOf(t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary) string {
 	if lib == nil {
 		return ""
 	}
-	return path.Join(lib.Spec.OutputPath, strings.TrimSuffix(t.Spec.Source, path.Ext(t.Spec.Source)))
+	return lib.Spec.Claim + ":" + path.Join(lib.Spec.OutputPath, strings.TrimSuffix(t.Spec.Source, path.Ext(t.Spec.Source)))
 }

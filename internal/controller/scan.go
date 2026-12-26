@@ -164,7 +164,7 @@ func (s settler) settled(found []foundFile, wait time.Duration, now time.Time) [
 func checkOverlap(lib *v1alpha1.MediaLibrary, all []v1alpha1.MediaLibrary) error {
 	for i := range all {
 		other := &all[i]
-		if other.Name == lib.Name || !other.DeletionTimestamp.IsZero() {
+		if other.Name == lib.Name || other.Spec.Claim != lib.Spec.Claim || !other.DeletionTimestamp.IsZero() {
 			continue
 		}
 		for _, p := range folders(&lib.Spec) {

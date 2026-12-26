@@ -37,6 +37,10 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 		labels[labelMode] = string(v1alpha1.ModeReport)
 	}
 
+	claim, _, err := o.share(&lib.Spec)
+	if err != nil {
+		return nil, err
+	}
 	_, volume := scratchFor(&prof.Spec.Resources, t.Spec.SourceBytes)
 	media := func(p string) string { return path.Join(mediaMount, p) }
 	args := []string{
@@ -105,7 +109,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 		}},
 		Volumes: []corev1.Volume{
 			{Name: "media", VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: o.MediaClaim}}},
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim}}},
 			{Name: "scratch", VolumeSource: corev1.VolumeSource{
 				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(volume, resource.BinarySI)}}},
 		},

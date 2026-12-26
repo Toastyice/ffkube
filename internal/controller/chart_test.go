@@ -156,14 +156,14 @@ func TestChartInstallsTheSame(t *testing.T) {
 // The options are plain text to Helm, so the real program must read them.
 func TestChartValues(t *testing.T) {
 	t.Parallel()
-	got, problem := helm(t, "--set=image.tag=v9,converterImage=x/y:1,media.claim=films,conversion.nodes={a,b},conversion.cpu=2,conversion.memory=1Gi,"+
+	got, problem := helm(t, "--set=image.tag=v9,converterImage=x/y:1,media.claim=films,media.moreClaims={nas2,nas3.x},conversion.nodes={a,b},conversion.cpu=2,conversion.memory=1Gi,"+
 		"conversion.memoryLimit=2Gi,conversion.runAsUser=4000000,conversion.runAsGroup=7,conversion.retries=0,conversion.jobDeadline=90m,conversion.keepSucceeded=1h30m,"+
 		"priorityClass.create=false,priorityClass.name=low,imagePullSecrets[0].name=login,podAnnotations.a=b,nodeSelector.c=d,tolerations[0].key=e")
 	if problem != "" {
 		t.Fatal(problem)
 	}
 	args := operatorArgs(t, got["Deployment/ffkube"])
-	want := []string{"--media-claim=films", "--priority-class=low", "--converter-image=x/y:1", "--run-as-user=4000000", "--run-as-group=7", "--nodes=a,b",
+	want := []string{"--media-claim=films", "--more-claims=nas2,nas3.x", "--priority-class=low", "--converter-image=x/y:1", "--run-as-user=4000000", "--run-as-group=7", "--nodes=a,b",
 		"--cpu=2", "--memory=1Gi", "--memory-limit=2Gi", "--retries=0", "--job-deadline=90m", "--keep-succeeded=1h30m"}
 	if !slices.Equal(args, want) {
 		t.Errorf("got  %q\nwant %q", args, want)
@@ -191,7 +191,7 @@ func TestChartValues(t *testing.T) {
 		t.Errorf("%d CRDs, want 3", crds)
 	}
 
-	for _, typo := range []string{"conversion.node={a}", "conversion.jobDeadline=2d", "media.claim=", "conversion.runAsUser=0"} {
+	for _, typo := range []string{"conversion.node={a}", "conversion.jobDeadline=2d", "media.claim=", "media.moreClaims={a,a}", "conversion.runAsUser=0"} {
 		if _, problem := helm(t, "--set="+typo); problem == "" {
 			t.Errorf("%s was accepted", typo)
 		}

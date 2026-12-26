@@ -16,8 +16,8 @@ var errShareSilent = errors.New("the media share does not answer; scanning goes 
 // files, a call to a NAS that is gone never returns, and nothing can end it from here.
 // It would block the only worker, and with it all libraries, without a message.
 type shareScan struct {
-	// hung is closed when the scan that got stuck has ended. All libraries are on
-	// one share, so until then no other one starts either.
+	// hung is closed when the scan that got stuck has ended. Until then, no other
+	// library on the same share is scanned either.
 	hung chan struct{}
 }
 

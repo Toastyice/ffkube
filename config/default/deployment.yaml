@@ -22,7 +22,7 @@ spec:
         - name: operator
           image: ffkube/operator:dev # conversions use ffkube/converter:dev
           args:
-            - --media-claim=media
+            - --media-claim=media # for further shares, see docs/usage.md
             - --priority-class=ffkube-transcode
             # Must be able to write to the share.
             - --run-as-user=1000
