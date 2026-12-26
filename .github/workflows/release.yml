@@ -100,6 +100,21 @@ jobs:
       - run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - name: Log in
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Package the chart # fails if the tag is not a version for Helm
+        run: |
+          make "$(make -s print-helm)"
+          echo "HELM=$(make -s print-helm)" >> "$GITHUB_ENV"
+          "$(make -s print-helm)" package charts/ffkube --version "$VERSION" --app-version "$TAG"
+      # The license of ffmpeg asks for its sources, so they must be in place before the
+      # images can be found. Only maintainers see a draft.
+      - name: Release page as a draft
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes # of a run that failed; keeps the tag
+          fi
+          pre=(); case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" "ffkube-$VERSION.tgz" sources/ffmpeg-*-sources.tar --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --title "$TAG" --notes-file notes.md "${pre[@]}"
       # The operator starts the converter with its own version, so that one comes first.
       - name: One tag for both architectures
         run: |
@@ -112,13 +127,7 @@ jobs:
       # The chart is an OCI image too. It comes last, because it names the others.
       - name: Chart
         run: |
-          make "$(make -s print-helm)"
-          HELM="$(make -s print-helm)"
-          "$HELM" package charts/ffkube --version "$VERSION" --app-version "$TAG"
           echo "$GH_TOKEN" | "$HELM" registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           "$HELM" push "ffkube-$VERSION.tgz" "oci://$REGISTRY/charts"
-      - name: Release page
-        run: |
-          pre=(); case "$TAG" in *-*) pre=(--prerelease) ;; esac
-          gh release create "$TAG" "ffkube-$VERSION.tgz" sources/ffmpeg-*-sources.tar --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$TAG" --notes-file notes.md "${pre[@]}"
+      - name: Show the release page
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
