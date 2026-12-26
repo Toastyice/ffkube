@@ -8,42 +8,93 @@ on:
 permissions:
   contents: read
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ github.ref_name }}
+  REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  publish:
-    needs: ci
+  # Before anything is pushed.
+  prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      registry: ${{ steps.names.outputs.registry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: names
+        run: echo "registry=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT" # must be lowercase
+      - name: Release text
+        run: |
+          awk -v v="${TAG#v}" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "::error::CHANGELOG.md has no section '## ${TAG#v}'"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: notes, path: notes.md, if-no-files-found: error, retention-days: 1 }
+
+  # Each architecture is built on its own kind of machine and pushed without a tag, only
+  # with its checksum. So a version never appears with one of them missing.
+  images:
+    needs: [ci, prepare]
+    strategy:
+      matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # ghcr.io
+    env:
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Log in
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: docker buildx create --use # the default one cannot push without a tag
+      - name: Build and push
+        run: |
+          for image in converter operator; do
+            docker buildx build --target "$image" --metadata-file build.json \
+              --output "type=image,name=$REGISTRY/$image,push-by-digest=true,name-canonical=true,push=true" \
+              --label "org.opencontainers.image.source=$REPO_URL" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$TAG" .
+            digest=$(jq -er '."containerimage.digest"' build.json)
+            mkdir -p "digests/$image" && touch "digests/$image/${digest#sha256:}"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "digests-${{ runner.arch }}", path: digests, if-no-files-found: error, retention-days: 1 }
+
+  publish:
+    needs: [prepare, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write # the release page
       packages: write # ghcr.io
     env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
-      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: Names and release text
-        run: |
-          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
-          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV" # must be lowercase
-          awk -v v="${TAG#v}" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
-          grep -q . notes.md || { echo "::error::CHANGELOG.md has no section '## ${TAG#v}'"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: notes }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "digests-*", path: digests, merge-multiple: true }
+      - run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - name: Log in
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       # The operator starts the converter with its own version, so that one comes first.
-      - name: Images
+      - name: One tag for both architectures
         run: |
-          docker buildx create --use # the default one cannot build for two architectures
           for image in converter operator; do
-            docker buildx build --push --platform linux/amd64,linux/arm64 \
-              --target "$image" --tag "$REGISTRY/$image:$TAG" \
-              --label "org.opencontainers.image.source=$REPO_URL" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              --label "org.opencontainers.image.version=$TAG" .
+            parts=("digests/$image"/*)
+            [ "${#parts[@]}" = 2 ] || { echo "::error::$image has ${#parts[@]} builds instead of 2"; exit 1; }
+            docker buildx imagetools create --tag "$REGISTRY/$image:$TAG" "${parts[@]/#*\//$REGISTRY/$image@sha256:}"
+            docker buildx imagetools inspect "$REGISTRY/$image:$TAG"
           done
       # The chart is an OCI image too. It comes last, because it names the others.
       - name: Chart

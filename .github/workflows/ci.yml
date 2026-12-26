@@ -82,10 +82,3 @@ jobs:
       - run: docker run --rm --entrypoint ffmpeg ffkube/converter:dev -version
       # The programs also start; --help needs neither a cluster nor a file.
       - run: docker run --rm ffkube/converter:dev --help && docker run --rm ffkube/operator:dev --help
-      # The way a release is built, for both at once, but without publishing.
-      - if: runner.arch == 'X64'
-        run: |
-          docker buildx create --use
-          for image in converter operator; do
-            docker buildx build --target "$image" --platform linux/amd64,linux/arm64 .
-          done
