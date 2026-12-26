@@ -178,24 +178,13 @@ func joined(t *testing.T, first, second string) *env {
 	return ffv1Env(t, "c.ts", "-framerate", "24", "-i", whole, "-c", "copy")
 }
 
-// damaged overwrites several places of the video data. ffmpeg misses about one in eight
-// in H.264, and not the same ones on amd64 and arm64, so one place is not enough.
-func damaged(t *testing.T, name string, args ...string) *env {
+// damaged changes bytes in every sixth picture. Only the video data: damage in the
+// container is found by other checks. ffmpeg misses some damage in H.264, and not the
+// same on every machine, so one picture is not enough.
+func damaged(t *testing.T, args ...string) *env {
 	t.Helper()
-	e := ffv1Env(t, name, append([]string{"-f", "lavfi", "-i", noisy}, args...)...)
-	scramble(e.src())
-	return e
-}
-
-func scramble(path string) {
-	data, err := os.ReadFile(path)
-	must(err)
-	for at := 2; at < 10; at++ {
-		for i := range 200 {
-			data[len(data)*at/10+i] ^= byte(i*37 + 91)
-		}
-	}
-	must(os.WriteFile(path, data, 0o644))
+	args = append([]string{"-f", "lavfi", "-i", noisy}, args...)
+	return ffv1Env(t, "c.mkv", append(args, "-bsf:v", `noise=amount=not(mod(n+1\,6))*50`)...)
 }
 
 // What cannot be proven to be the same must stay where it is.
@@ -210,9 +199,9 @@ func TestFFV1RefusesSources(t *testing.T) {
 		{"the size changes", func(t *testing.T) *env { return joined(t, noisy, strings.Replace(noisy, "320x180", "640x360", 1)) }, plan.ErrUnsupported, "changes inside the video"},
 		{"the pixel format changes", func(t *testing.T) *env { return joined(t, noisy+",format=yuv420p", noisy+",format=yuv422p10le") }, plan.ErrUnsupported, "changes inside the video"},
 		{"a full range, then another format", func(t *testing.T) *env { return joined(t, noisy+",format=yuvj420p", noisy+",format=yuv422p10le") }, ErrVerify, ""},
-		{"damaged H.264", func(t *testing.T) *env { return damaged(t, "c.mkv", "-c:v", "libx264", "-preset", "fast") }, ErrBadInput, "hide the damage"},
-		{"damaged MPEG-2", func(t *testing.T) *env { return damaged(t, "c.mkv", "-c:v", "mpeg2video", "-b:v", "3M") }, ErrBadInput, "hide the damage"},
-		{"damaged FFV1", func(t *testing.T) *env { return damaged(t, "c.mkv", "-c:v", "ffv1", "-level", "3", "-g", "1") }, ErrBadInput, "slice CRC mismatch"},
+		{"damaged H.264", func(t *testing.T) *env { return damaged(t, "-c:v", "libx264", "-preset", "fast") }, ErrBadInput, "hide the damage"},
+		{"damaged MPEG-2", func(t *testing.T) *env { return damaged(t, "-c:v", "mpeg2video", "-b:v", "3M") }, ErrBadInput, "hide the damage"},
+		{"damaged FFV1", func(t *testing.T) *env { return damaged(t, "-c:v", "ffv1", "-level", "3", "-g", "1") }, ErrBadInput, "hide the damage"},
 		{"trimmed without encoding", func(t *testing.T) *env {
 			whole := filepath.Join(t.TempDir(), "whole.mp4")
 			must(ffmpeg("-f", "lavfi", "-i", noisy, "-c:v", "libx264", "-preset", "ultrafast", whole))
