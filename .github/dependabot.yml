@@ -1,0 +1,12 @@
+# Images and actions are named by checksum, so a build never changes by itself. This
+# proposes newer ones as pull requests, which CI checks like any other change.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }

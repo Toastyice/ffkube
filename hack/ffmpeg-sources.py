@@ -132,6 +132,15 @@ def named_sources(recipe, args, versions, into, pool):
     downloads = len(re.findall(r"^[^#\n]*\b(?:curl \$CURL_OPTS|git clone|wget) ", recipe, re.M))
     if fetched != set(urls) or downloads != len(urls):
         sys.exit(f"the recipe downloads in a way this script does not know: {fetched ^ set(urls)}, {downloads} downloads")
+    # versions.json comes from the image itself. The recipe is found by its tag, which
+    # could have been moved to another version since.
+    def short(name):
+        return re.sub(r"^lib|[-_]", "", name.lower())
+    built = {short(k): v for k, v in versions.items()}
+    for name in urls:
+        wanted, used = args.get(name + "_VERSION") or args[name + "_COMMIT"], built.get(short(name))
+        if used and used.strip("v") != wanted.strip("v"):
+            sys.exit(f"{name} is {used} in the image, but {wanted} in the recipe")
     jobs = []
     for name, url in urls.items():
         if name in NOT_BUILT:

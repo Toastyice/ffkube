@@ -2,7 +2,8 @@
 #   docker build --target operator  -t ffkube/operator:dev .
 #   docker build --target converter -t ffkube/converter:dev .
 
-FROM golang:1.27-trixie AS build
+# Dependabot proposes newer images, see .github/dependabot.yml.
+FROM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -26,7 +27,7 @@ RUN set -eu; \
 FROM mwader/static-ffmpeg:9.1-1@sha256:52d9dd0ea1d6521e6205634f27bb187860b1c5a4bb8f7f1279aded27184ae138 AS ffmpeg
 
 # Debian instead of an empty image, so that a shell is there for a closer look.
-FROM debian:trixie-slim AS converter
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS converter
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 COPY --from=build /out/ffkube-converter /usr/local/bin/
 COPY --from=build /licenses /licenses
