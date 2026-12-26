@@ -2,8 +2,9 @@
 
 What you need:
 
-- Kubernetes 1.34 or newer with **amd64** nodes. There are no images for arm64 yet. If your
-  cluster has both, name the amd64 nodes, see [below](#nodes-cpu-and-memory).
+- Kubernetes 1.34 or newer with amd64 or arm64 nodes, also mixed. Versions up to 0.1.0-rc.3 have
+  images for **amd64** only; if your cluster has both, name the amd64 nodes, see
+  [below](#nodes-cpu-and-memory).
 - A network share that all converting nodes can write to, such as NFS, as a
   `ReadWriteMany` PersistentVolumeClaim in the namespace of ffkube.
   [media-volume.yaml](../config/samples/media-volume.yaml) is an example.

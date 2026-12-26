@@ -8,6 +8,7 @@ without the `v`, the version of the Helm chart.
 
 ## Unreleased
 
+- Images for arm64, with the same versions of ffmpeg and its encoders
 - Fixed: if Kubernetes refused the Job of one file, for example because of a policy or a quota, the
   whole queue stopped and only the log said why. Now the next file starts, and the message
   of the refused one shows the reason. It is tried again after 5 minutes

@@ -37,12 +37,13 @@ jobs:
       # The operator starts the converter with its own version, so that one comes first.
       - name: Images
         run: |
+          docker buildx create --use # the default one cannot build for two architectures
           for image in converter operator; do
-            docker build --target "$image" --tag "$REGISTRY/$image:$TAG" \
+            docker buildx build --push --platform linux/amd64,linux/arm64 \
+              --target "$image" --tag "$REGISTRY/$image:$TAG" \
               --label "org.opencontainers.image.source=$REPO_URL" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.version=$TAG" .
-            docker push "$REGISTRY/$image:$TAG"
           done
       # The chart is an OCI image too. It comes last, because it names the others.
       - name: Chart

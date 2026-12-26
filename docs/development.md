@@ -19,7 +19,7 @@ If `/tmp` is small, set `TMPDIR` and `GOTMPDIR` to a folder with more space.
 
 `make test` runs everything: conversions with real ffmpeg and short generated clips, and
 the operator against a real API server, scheduler and Job controller, without Docker. It
-needs Linux on amd64 and takes a few minutes. After a change in `api/`, run `make generate`
+needs Linux on amd64 or arm64 and takes a few minutes. After a change in `api/`, run `make generate`
 and commit the result.
 
 CI also runs the tests with the race detector (`go test -race`, needs a C compiler) and

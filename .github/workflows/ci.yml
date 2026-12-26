@@ -38,7 +38,10 @@ jobs:
   # Rules, conversion and file handling, with real ffmpeg runs. Here and below, -race
   # also finds goroutines that use the same data without protection.
   converter:
-    runs-on: ubuntu-24.04
+    strategy: &both
+      fail-fast: false
+      matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +51,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.K8S_DIR }}
-          key: ffmpeg-${{ hashFiles('Dockerfile', 'Makefile') }}
+          key: ffmpeg-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Makefile') }}
       - run: make ffmpeg # the one from the Dockerfile
       - run: PATH="$(make -s print-ffmpeg):$PATH" go test -race -parallel 4 ./cmd/... ./internal/convert ./internal/media ./internal/plan ./internal/profile
 
@@ -69,10 +72,20 @@ jobs:
       - run: KUBEBUILDER_ASSETS="$(make -s print-assets)" HELM="$(make -s print-helm)" go test -race -parallel 2 ./internal/controller
 
   images:
-    runs-on: ubuntu-24.04
+    strategy: *both
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: make images
       - run: docker run --rm --entrypoint ffmpeg ffkube/converter:dev -version
+      # The programs also start; --help needs neither a cluster nor a file.
+      - run: docker run --rm ffkube/converter:dev --help && docker run --rm ffkube/operator:dev --help
+      # The way a release is built, for both at once, but without publishing.
+      - if: runner.arch == 'X64'
+        run: |
+          docker buildx create --use
+          for image in converter operator; do
+            docker buildx build --target "$image" --platform linux/amd64,linux/arm64 .
+          done

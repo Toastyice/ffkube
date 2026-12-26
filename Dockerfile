@@ -2,13 +2,17 @@
 #   docker build --target operator  -t ffkube/operator:dev .
 #   docker build --target converter -t ffkube/converter:dev .
 
-FROM golang:1.27-trixie AS build
+# For both architectures, Go runs on the one of the build machine. The other images only
+# copy files, so nothing here needs an emulator.
+FROM --platform=$BUILDPLATFORM golang:1.27-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY api api
 COPY cmd cmd
 COPY internal internal
+ARG TARGETARCH
+ENV GOARCH=$TARGETARCH
 RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/ ./cmd/...
 # The licenses of all modules in the programs must be passed on with them.
 COPY LICENSE /licenses/ffkube.txt

@@ -36,7 +36,7 @@ series   hevc      0          Convert               412.6 GB (47%)   True    sca
 
 ## Quick start
 
-You need Kubernetes 1.34 or newer with amd64 nodes that have 3 GiB of memory free, Helm, and
+You need Kubernetes 1.34 or newer with amd64 or arm64 nodes that have 3 GiB of memory free, Helm, and
 a share that all nodes can write to. Without a share, [try it on your own computer](config/local/README.md).
 
 **1. Connect the share.** ffkube uses a PersistentVolumeClaim named `media`. For NFS, fill in
@@ -117,7 +117,7 @@ every field.
 - GPU encoding; it uses the CPU only
 - encoding HLG, HDR10+ and Dolby Vision; such files are refused and stay where they are,
   unless the profile only copies the video or moves such files unchanged
-- arm64
+- arm64 nodes with version 0.1.0-rc.3 or older
 - splitting one file across several nodes, scripts and a web interface
 
 ## License
