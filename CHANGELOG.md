@@ -6,7 +6,10 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.1.0-rc.3
+
+A test release with more ways to say which files need no conversion. Profiles with `skip` must be
+changed. Not tested yet: real files with TrueHD Atmos or DTS:X.
 
 **Before you upgrade:** `skip` in a profile is now a list. The operator cannot read *any* profile while
 one with the old form is stored, and Flux cannot replace it. So:
@@ -31,6 +34,8 @@ If you upgraded first, delete these profiles and apply the changed ones.
   `codecs` and `maxSize` are no longer required
 - Dolby Vision, HDR10+ and HLG can be moved to the output unchanged with `skip`, instead of being refused
 - Libraries can leave files out with `exclude`, `minSize` and `minAge`
+- Fixed: an FFV1 conversion was accepted although ffmpeg had repaired damaged pictures of the
+  original and only gave a warning. Such a file is now refused
 
 ## 0.1.0-rc.2
 
