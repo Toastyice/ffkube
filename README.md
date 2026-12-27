@@ -61,7 +61,7 @@ kubectl apply -f media-volume.yaml
 **2. Install.** The two numbers are the account that owns the files on the share:
 
 ```sh
-helm install ffkube oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.1.0 \
+helm install ffkube oci://ghcr.io/toastyice/ffkube/charts/ffkube --version 0.2.0 \
   --namespace ffkube --set conversion.runAsUser=1000 --set conversion.runAsGroup=1000
 ```
 

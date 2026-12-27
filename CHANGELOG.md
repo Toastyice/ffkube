@@ -6,28 +6,36 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.2.0
+
+Not tested yet: the new features below in a real cluster with a real NAS. The automatic tests cover them, on amd64 and
+arm64.
+
+Profiles and libraries for 0.1.0 work without a change. If you install the CRDs yourself (`crds.install: false`),
+install the new one, `ffmpegjobs.ffkube.io`, before the operator. Without it, the operator converts nothing.
 
 - New: an `FFmpegJob` converts one file, once, with a profile and without a library. The original stays where it
-  is. It goes ahead of waiting library files. See [One file, once](docs/usage.md#one-file-once)
+  is. It goes ahead of waiting library files. See [One file, once](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/usage.md#one-file-once)
 - New, off by default: an `FFmpegJob` can run ffmpeg with your own arguments, without access to the network and without
-  write access to the share. See [Your own ffmpeg arguments](docs/usage.md#your-own-ffmpeg-arguments)
+  write access to the share. See [Your own ffmpeg arguments](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/usage.md#your-own-ffmpeg-arguments)
 - New: a profile chooses the audio and subtitle track that starts by itself, with `defaultLanguages`. See
-  [Default tracks](docs/profiles.md#default-tracks)
+  [Default tracks](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/profiles.md#default-tracks)
 - New, off by default: `blackBars: Crop` in a profile cuts off black bars, and checks in every frame that
-  nothing else is lost. See [Black bars](docs/profiles.md#black-bars)
+  nothing else is lost. See [Black bars](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/profiles.md#black-bars)
 - New, off by default: `hdr: ToneMap` in a profile turns HDR10, HDR10+ and HLG into normal videos, for screens without
-  HDR. See [HDR to SDR](docs/profiles.md#hdr-to-sdr)
+  HDR. See [HDR to SDR](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/profiles.md#hdr-to-sdr)
 - New, off by default: `audio.loudness` in a profile brings converted tracks to the same loudness in every file. See
-  [Loudness](docs/profiles.md#loudness)
+  [Loudness](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/profiles.md#loudness)
 - New, off by default: `maxConversions` in a library limits how many of its files are converted at the same time. See
-  [Only some nodes for a library](docs/usage.md#only-some-nodes-for-a-library)
-- New, off by default: `denoise` in a profile removes noise, which makes files smaller. See [Noise](docs/profiles.md#noise)
+  [Only some nodes for a library](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/usage.md#only-some-nodes-for-a-library)
+- New, off by default: `denoise` in a profile removes noise, which makes files smaller. See [Noise](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/profiles.md#noise)
 - New: files without a video, such as music, podcasts and audiobooks, with the containers `opus`, `m4a`, `mp3` and `flac`. Tags,
   covers and chapters are kept as far as the format can store them. See
-  [Music, podcasts and audiobooks](docs/profiles.md#music-podcasts-and-audiobooks)
+  [Music, podcasts and audiobooks](https://github.com/Toastyice/ffkube/blob/v0.2.0/docs/profiles.md#music-podcasts-and-audiobooks)
 - New: audio tracks can become `mp3`
 - Fixed: files that do not say how long they are could count as cut off, because ffprobe only guessed the length
+- Fixed: a WAV file that was cut off, for example by a copy that stopped, was converted as if it was complete. Now it is
+  refused
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`
