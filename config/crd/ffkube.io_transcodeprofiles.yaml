@@ -520,6 +520,15 @@ spec:
                   itself. Options that only one encoder knows, and numbers that mean something
                   else in each of them, belong in that block.
                 properties:
+                  blackBars:
+                    description: |-
+                      BlackBars decides about black bars around the picture that are part of the video. Keep
+                      is the default. Crop cuts them off, if they are black from the first frame to the
+                      last. maxWidth then counts for what is left, the width in crf for the original.
+                    enum:
+                    - Keep
+                    - Crop
+                    type: string
                   copy:
                     description: |-
                       Copy keeps the video exactly as it is, and only changes the container, the
@@ -1210,14 +1219,16 @@ spec:
                     and not allowed with copy, ffv1 and prores
                   rule: has(self.pixelFormat) == (has(self.x265) || has(self.svtav1)
                     || has(self.x264) || has(self.vp9))
-                - message: maxWidth, hdr, interlaced and deinterlace are not allowed
-                    with copy, which does not change the video
-                  rule: '!has(self.copy) || !(has(self.maxWidth) || has(self.hdr)
-                    || has(self.interlaced) || has(self.deinterlace))'
-                - message: maxWidth, deinterlace and interlaced other than Ignore
-                    are not allowed with ffv1, which keeps every pixel
-                  rule: '!has(self.ffv1) || !(has(self.maxWidth) || has(self.deinterlace)
-                    || (has(self.interlaced) && self.interlaced != ''Ignore''))'
+                - message: maxWidth, blackBars, hdr, interlaced and deinterlace are
+                    not allowed with copy, which does not change the video
+                  rule: '!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars)
+                    || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))'
+                - message: 'maxWidth, blackBars: Crop, deinterlace and interlaced
+                    other than Ignore are not allowed with ffv1, which keeps every
+                    pixel'
+                  rule: '!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars)
+                    && self.blackBars != ''Keep'') || has(self.deinterlace) || (has(self.interlaced)
+                    && self.interlaced != ''Ignore''))'
                 - message: hdr Keep needs the 10-bit pixelFormat yuv420p10le
                   rule: '!has(self.hdr) || self.hdr != ''Keep'' || has(self.ffv1)
                     || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat

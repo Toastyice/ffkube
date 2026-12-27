@@ -14,6 +14,8 @@ without the `v`, the version of the Helm chart.
   write access to the share. See [Your own ffmpeg arguments](docs/usage.md#your-own-ffmpeg-arguments)
 - New: a profile chooses the audio and subtitle track that starts by itself, with `defaultLanguages`. See
   [Default tracks](docs/profiles.md#default-tracks)
+- New, off by default: `blackBars: Crop` in a profile cuts off black bars, and checks in every frame that
+  nothing else is lost. See [Black bars](docs/profiles.md#black-bars)
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`

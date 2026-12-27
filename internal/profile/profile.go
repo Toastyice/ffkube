@@ -113,6 +113,9 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	if s.Video.MaxWidth < 0 || s.Video.MaxWidth%2 != 0 {
 		bad("spec.video.maxWidth: must be a positive even number")
 	}
+	if b := s.Video.BlackBars; b != "" && b != v1alpha1.BlackBarsKeep && b != v1alpha1.BlackBarsCrop {
+		bad("spec.video.blackBars: must be Keep or Crop")
+	}
 	validateTarget(&s.Video, bad)
 	switch s.Video.HDR {
 	case "": // only left by setDefaults with copy

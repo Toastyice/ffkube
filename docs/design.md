@@ -163,6 +163,11 @@ labels MP2 audio as MP3, and names H.265 in a way that Apple devices refuse. The
 plan corrects or refuses these before encoding starts. MP4 also stores chapter
 names and the time code as extra tracks, which the check of the result accepts.
 
+Black bars are found in 100 frames, because decoding a whole film for it takes long. That can miss a scene. So the
+command that encodes also runs `cropdetect` on every full frame, before the crop, which costs next to nothing. It writes
+to a file as soon as the picture is larger than expected. Then the result is thrown away and the file encoded
+again with the area of the whole film. The original only moves after a run without such a finding.
+
 Each encoder gets its own block in the profile: `x265:`, `svtav1:`, `x264:` or `vp9:`. Quality numbers mean
 different things in different encoders, so a shared `crf` field would invite mistakes.
 A profile has no field for extra ffmpeg arguments, because it would bypass the checks before an original

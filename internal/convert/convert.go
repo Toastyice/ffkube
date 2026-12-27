@@ -119,25 +119,33 @@ func (c *Converter) Plan(ctx context.Context, path string, p *v1alpha1.Transcode
 		if err != nil {
 			return info, nil, err
 		}
-		for i := range info.Streams {
-			if info.Streams[i].Index == video.Index {
-				info.Streams[i].Fields = fields
-			}
+		video.Fields = fields
+		setVideo(info, video)
+	}
+	if err == nil && plan.NeedsBars(info, video, &p.Spec) {
+		if video.Picture, err = c.prober().FindPicture(ctx, info, video); err != nil {
+			return info, nil, err
 		}
+		setVideo(info, video)
 	}
 	if err == nil && plan.NeedsParameterSets(info, video, &p.Spec) {
 		changes, err := c.prober().ParameterSetsChange(ctx, path, video)
 		if err != nil {
 			return info, nil, err
 		}
-		for i := range info.Streams {
-			if info.Streams[i].Index == video.Index {
-				info.Streams[i].SetsChange = changes
-			}
-		}
+		video.SetsChange = changes
+		setVideo(info, video)
 	}
 	pl, err := plan.Build(info, &p.Spec, plan.Options{Threads: c.Threads})
 	return info, pl, err
+}
+
+func setVideo(info *media.Info, video media.Stream) {
+	for i := range info.Streams {
+		if info.Streams[i].Index == video.Index {
+			info.Streams[i] = video
+		}
+	}
 }
 
 // readable separates I/O problems, which may pass, from damaged files.
@@ -282,10 +290,7 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 			return nil, err
 		}
 		defer os.RemoveAll(scratch)
-		if pl, err = c.applyTarget(ctx, scratch, info, tracks, pl, &req.Profile.Spec, st); err != nil {
-			return nil, err
-		}
-		encoded, err = c.encode(ctx, scratch, info, tracks, pl, &req.Profile.Spec, st)
+		pl, encoded, err = c.encodeWithTarget(ctx, scratch, info, tracks, pl, &req.Profile.Spec, st)
 		if err != nil {
 			return nil, proresHint(err, pl, &req.Profile.Spec, tracks)
 		}
@@ -320,6 +325,36 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	return st.result(action, time.Since(began)), nil
 }
 
+// encodeWithTarget looks for the crf if the profile wants that, and encodes. If a part of
+// the picture turns out to be in the black bars, it does both again without cutting
+// that off. The area only grows, so this ends.
+func (c *Converter) encodeWithTarget(ctx context.Context, scratch string, info *media.Info, src media.Tracks,
+	pl *plan.Plan, spec *v1alpha1.TranscodeProfileSpec, st *state) (*plan.Plan, string, error) {
+	before := slices.Clone(st.Warnings)
+	for {
+		final, err := c.applyTarget(ctx, scratch, info, src, pl, spec, st)
+		if err != nil {
+			return pl, "", err
+		}
+		encoded, err := c.encode(ctx, scratch, info, src, final, spec, st)
+		var hidden *hiddenPicture
+		if !errors.As(err, &hidden) {
+			return final, encoded, err
+		}
+		c.Log.Warn("encoding again", "reason", err)
+		video := pl.Video().Source
+		video.Picture = hidden.area
+		setVideo(info, video)
+		larger, err := plan.Build(info, spec, plan.Options{Threads: c.Threads})
+		if err != nil {
+			return pl, "", err
+		}
+		pl = larger
+		st.Warnings = append(slices.Clone(before), hidden.Error()+", so it was encoded again with more of the picture")
+		st.CRF = 0
+	}
+}
+
 // encode runs the plan, and falls back to keeping the original video if
 // re-encoding the same codec was not worth it. It returns a verified file.
 func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info, src media.Tracks,
@@ -331,7 +366,7 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 	}
 	video := pl.Video()
 	want := spec.Verify.MinSavingPercent
-	if want == 0 || video.Copied() || video.Source.Codec != video.Codec || pl.Scaled || pl.Deinterlaced {
+	if want == 0 || video.Copied() || video.Source.Codec != video.Codec || pl.Scaled || pl.Cropped || pl.Deinterlaced {
 		return out, nil
 	}
 	oldBytes, newBytes := src[video.Source.Index].Bytes, got[0].Bytes
@@ -398,7 +433,7 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	if err != nil {
 		return nil, err
 	}
-	stage, args, hash := StageEncoding, pl.Args(info.Path, out), out+".source-hash"
+	stage, args, hash := StageEncoding, pl.WatchBars(out+".").Args(info.Path, out), out+".source-hash"
 	switch {
 	case video.Copied():
 		// The checksum is a second output, so that the source is read only once.
@@ -412,6 +447,9 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	}
 	encoding := time.Since(began)
 	st.Warnings = append(st.Warnings, warnings...)
+	if err := checkBars(pl, out+"."); err != nil {
+		return nil, err
+	}
 	c.Log.Info("verifying output")
 	c.show(Progress{Stage: StageVerifying, Percent: 100})
 	outInfo, err := c.prober().Probe(ctx, out)

@@ -103,7 +103,7 @@ func checkVideo(pl *plan.Plan, have media.Stream) error {
 	if have.Width != pl.Width {
 		return fmt.Errorf("video is %d wide, expected %d", have.Width, pl.Width)
 	}
-	if pl.Unchanged && have.Height != pl.Height {
+	if (pl.Unchanged || pl.Cropped) && have.Height != pl.Height {
 		return fmt.Errorf("video is %d high, expected %d", have.Height, pl.Height)
 	}
 	if pl.Progressive && have.LabelledInterlaced() {

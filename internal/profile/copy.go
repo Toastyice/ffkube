@@ -11,6 +11,7 @@ func validateCopy(s *v1alpha1.TranscodeProfileSpec, bad func(string, ...any)) {
 		set  bool
 	}{
 		{"video.maxWidth", v.MaxWidth != 0},
+		{"video.blackBars", v.BlackBars != ""},
 		{"video.hdr", v.HDR != ""},
 		{"video.interlaced", v.Interlaced != ""},
 		{"video.deinterlace", v.Deinterlace != nil},

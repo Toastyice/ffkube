@@ -13,7 +13,7 @@ spec:
   container: mp4                  # mkv, mp4 or mov. A file that already fits is moved unchanged
 
   video:
-    copy: {}                      # instead of x265. It has no options, and pixelFormat, maxWidth,
+    copy: {}                      # instead of x265. It has no options, and pixelFormat, maxWidth, blackBars,
                                   # hdr, interlaced and deinterlace are not allowed next to it
 
   audio:

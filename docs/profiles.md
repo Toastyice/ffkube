@@ -15,6 +15,7 @@ profile, with a comment for each. The other encoders have examples of their own:
 - [Default tracks](#default-tracks)
 - [MKV or MP4](#mkv-or-mp4)
 - [HDR](#hdr)
+- [Black bars](#black-bars)
 - [Interlaced video](#interlaced-video)
 - [Checks and quality](#checks-and-quality)
 - [A crf for each file](#a-crf-for-each-file)
@@ -227,7 +228,7 @@ where it is, if
 checksums, so some damage is decoded without any message. In a test with small damage in H.264,
 ffmpeg missed about one in eight. The result then has the same wrong pixels as the original.
 
-`pixelFormat`, `maxWidth`, `interlaced` and `vmaf` are not allowed, because nothing may change.
+`pixelFormat`, `maxWidth`, `blackBars: Crop`, `interlaced` and `vmaf` are not allowed, because nothing may change.
 Interlaced videos stay interlaced and keep their label. HDR10 needs `hdr: Keep`, as with the other encoders.
 Closed captions inside the video data, as in American TV, are lost. Subtitle tracks are kept.
 Audio is copied unless the profile converts it.
@@ -438,6 +439,32 @@ stays. HDR10+, HLG and Dolby Vision cannot be encoded yet, only [copied](#copy)
 or [moved unchanged](#files-that-need-no-conversion). A refused file fails with that
 message and stays where it is, unless the profile only moves it. VMAF was made for
 normal videos, so its score says little about HDR.
+
+## Black bars
+
+Many films have black bars that are part of the video. Players add their own bars where they need them, so
+they can be cut off. A wide film then also fills a wide screen:
+
+```yaml
+  video:
+    blackBars: Crop      # default: Keep
+```
+
+ffkube looks at 100 places of the video to find the bars. While it encodes, it then watches the bars in **every
+frame**. If something appears there, such as a scene in another format or burned-in subtitles, it encodes the
+file again with more of the picture, and says so in a warning. Nothing that is clearly visible gets lost, but
+such a file can take twice as long. Report mode cannot know that yet, so it shows the smaller size.
+
+- If in doubt, a bar stays. That includes bars that are dark grey, very noisy, or thinner than 16 pixels on both sides together,
+  and videos where less than a third of the width or height would be left. One or two black lines can stay at an edge.
+- At the edges, a blur of up to 4 pixels does not count as picture, because compression makes one.
+- The width in `crf` rules is that of the original with its bars, `maxWidth` counts for the result.
+- **Try it with your player if you use picture subtitles** (Blu-ray, DVD) or styled ones (ASS). They were made for the
+  picture with bars, and some players may show them in the wrong place. ffkube warns about each of them, but
+  keeps them.
+- `minSavingPercent` does not bring the original back if bars were cut off.
+- The look at the start needs about 10 seconds for a film in Full HD, in report mode too, and more in 4K or from a slow share.
+- It is not allowed with `copy` and `ffv1`, which do not change the picture.
 
 ## Interlaced video
 

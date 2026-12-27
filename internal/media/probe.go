@@ -49,6 +49,9 @@ type Stream struct {
 	PixelShape string `json:"sample_aspect_ratio"`
 	// Fields is only set after CountFields.
 	Fields Fields `json:"-"`
+	// Picture is what FindPicture found, without black bars. Like ShownSize, it is what a
+	// player shows, after turning.
+	Picture Area `json:"-"`
 	// SetsChange is only set after ParameterSetsChange.
 	SetsChange bool `json:"-"`
 	// FrameData comes from the first frames. Most files have their HDR data

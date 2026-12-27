@@ -29,6 +29,8 @@ func TestProfileRulesAgree(t *testing.T) {
 		{"unsupported subtitles", small + "{}\n  subtitles: {whenUnsupported: Fail}", true},
 		{"unknown subtitle policy", small + "{}\n  subtitles: {whenUnsupported: Keep}", false},
 		{"no encoder", "maxWidth: 1920", false},
+		{"black bars", "blackBars: Crop\n    x265: {preset: slow, " + catchAll + "}", true},
+		{"unknown word for black bars", "blackBars: Remove\n    x265: {preset: slow, " + catchAll + "}", false},
 		{"duration drift", small + "{}\n  verify: {maxDurationDrift: 1ms}", true},
 		{"no duration drift", small + "{}\n  verify: {maxDurationDrift: 0s}", false},
 		{"skip without codecs", small + "{}\n  skip: [{codecs: []}]", false},

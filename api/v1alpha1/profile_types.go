@@ -174,8 +174,8 @@ const (
 // else in each of them, belong in that block.
 // +kubebuilder:validation:XValidation:rule="[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9), has(self.copy), has(self.ffv1), has(self.prores)].exists_one(set, set)",message="exactly one encoder block (x265, svtav1, x264, vp9, copy, ffv1 or prores) is required"
 // +kubebuilder:validation:XValidation:rule="has(self.pixelFormat) == (has(self.x265) || has(self.svtav1) || has(self.x264) || has(self.vp9))",message="pixelFormat is required with x265, svtav1, x264 and vp9, and not allowed with copy, ffv1 and prores"
-// +kubebuilder:validation:XValidation:rule="!has(self.copy) || !(has(self.maxWidth) || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))",message="maxWidth, hdr, interlaced and deinterlace are not allowed with copy, which does not change the video"
-// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
+// +kubebuilder:validation:XValidation:rule="!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars) || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))",message="maxWidth, blackBars, hdr, interlaced and deinterlace are not allowed with copy, which does not change the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars) && self.blackBars != 'Keep') || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, blackBars: Crop, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
 // +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || has(self.ffv1) || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p10le')",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
 // +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p')",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
 // +kubebuilder:validation:XValidation:rule="!has(self.deinterlace) || (has(self.interlaced) && self.interlaced == 'Deinterlace')",message="the deinterlace block needs interlaced: Deinterlace"
@@ -191,6 +191,11 @@ type VideoSpec struct {
 	// +kubebuilder:validation:Minimum=2
 	// +kubebuilder:validation:MultipleOf=2
 	MaxWidth int32 `json:"maxWidth,omitempty"`
+
+	// BlackBars decides about black bars around the picture that are part of the video. Keep
+	// is the default. Crop cuts them off, if they are black from the first frame to the
+	// last. maxWidth then counts for what is left, the width in crf for the original.
+	BlackBars BlackBarsPolicy `json:"blackBars,omitempty"`
 
 	// HDR decides about HDR10 videos. Refuse, the default, leaves them where they
 	// are. Keep converts them, and checks that colours and brightness data are
@@ -236,6 +241,14 @@ type VideoSpec struct {
 	// H.264 or H.265.
 	ProRes *ProResSpec `json:"prores,omitempty"`
 }
+
+// +kubebuilder:validation:Enum=Keep;Crop
+type BlackBarsPolicy string
+
+const (
+	BlackBarsKeep BlackBarsPolicy = "Keep"
+	BlackBarsCrop BlackBarsPolicy = "Crop"
+)
 
 // +kubebuilder:validation:Enum=Refuse;Keep
 type HDRPolicy string

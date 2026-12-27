@@ -45,13 +45,15 @@ type Plan struct {
 	Width        int // of the resulting video
 	Height       int
 	Scaled       bool // to a smaller size
+	Cropped      bool // black bars are cut off
 	Deinterlaced bool
 	Progressive  bool    // the result must not be marked as interlaced
 	PixelFormat  string  // expected in the result; empty if it is not checked
 	Unchanged    bool    // every pixel must be the same as in the source
 	Lossless     bool    // and that must be proven, see SourceHashArgs
 	frames       float64 // of the result, for each one of the source
-	filter       string  // changes the picture; empty if it stays
+	picture      media.Area
+	filter       string // changes the picture; empty if it stays
 	container    container
 	// What the encoder needs besides the options of its stream, see encoding.
 	inputArgs, outputArgs []string
@@ -141,8 +143,8 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown container %q", ErrUnsupported, spec.Container)
 	}
-	width, height := video.ShownSize()
-	result, _ := resultSize(width, height, int(spec.Video.MaxWidth))
+	area, _ := pictureOf(video, &spec.Video)
+	result, _ := resultSize(area.Width, area.Height, int(spec.Video.MaxWidth))
 	fps := frameRate(video)
 	if fields.interlaced {
 		_, n := fields.deinterlace(spec.Video.Deinterlace)
@@ -162,6 +164,9 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 	}
 	if err := p.addSubtitles(info.OfType("subtitle"), spec.Subtitles); err != nil {
 		return nil, err
+	}
+	if p.Cropped {
+		p.warnAboutSubtitles()
 	}
 	for _, s := range info.Streams {
 		switch {
@@ -217,7 +222,8 @@ func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, 
 		return
 	}
 	maxWidth := int(spec.MaxWidth)
-	width, height := s.ShownSize()
+	p.picture, p.Cropped = pictureOf(s, spec)
+	width, height := p.picture.Width, p.picture.Height
 	args, reason := enc.args, enc.reason
 	result, scaled := resultSize(width, height, maxWidth)
 	p.Width, p.Height, p.Scaled = result.width, result.height, scaled
@@ -228,6 +234,10 @@ func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, 
 		filter, p.frames = fields.deinterlace(spec.Deinterlace)
 		filters = append(filters, filter) // before the size changes
 		reason += ", deinterlaced"
+	}
+	if p.Cropped {
+		filters = append(filters, fmt.Sprintf("crop=%d:%d:%d:%d", width, height, p.picture.X, p.picture.Y))
+		reason += ", black bars cut off"
 	}
 	switch {
 	case scaled:
@@ -269,7 +279,7 @@ func (p *Plan) KeepVideo(reason string) *Plan {
 	// A copy keeps the stored size, also if the video is to be turned for display.
 	c.Width, c.Height = p.Outputs[0].Source.Width, p.Outputs[0].Source.Height
 	c.frames = 1
-	c.Scaled, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, ""
+	c.Scaled, c.Cropped, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, false, ""
 	c.Unchanged, c.inputArgs, c.outputArgs = true, enc.inputArgs, enc.outputArgs
 	return &c
 }
