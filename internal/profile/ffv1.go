@@ -11,6 +11,9 @@ func validateFFV1(s *v1alpha1.TranscodeProfileSpec, bad func(string, ...any)) {
 	if s.Video.BlackBars == v1alpha1.BlackBarsCrop {
 		bad("spec.video.blackBars: Crop " + why)
 	}
+	if s.Video.Denoise != "" {
+		bad("spec.video.denoise: " + why)
+	}
 	if s.Video.HDR == v1alpha1.HDRToneMap {
 		bad("spec.video.hdr: ToneMap " + why)
 	}

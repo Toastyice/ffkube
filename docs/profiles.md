@@ -17,6 +17,7 @@ profile, with a comment for each. The other encoders have examples of their own:
 - [MKV or MP4](#mkv-or-mp4)
 - [HDR](#hdr)
 - [Black bars](#black-bars)
+- [Noise](#noise)
 - [Interlaced video](#interlaced-video)
 - [Checks and quality](#checks-and-quality)
 - [A crf for each file](#a-crf-for-each-file)
@@ -229,7 +230,7 @@ where it is, if
 checksums, so some damage is decoded without any message. In a test with small damage in H.264,
 ffmpeg missed about one in eight. The result then has the same wrong pixels as the original.
 
-`pixelFormat`, `maxWidth`, `blackBars: Crop`, `hdr: ToneMap`, `interlaced` and `vmaf` are not allowed, because nothing may change.
+`pixelFormat`, `maxWidth`, `denoise`, `blackBars: Crop`, `hdr: ToneMap`, `interlaced` and `vmaf` are not allowed, because nothing may change.
 Interlaced videos stay interlaced and keep their label. HDR10 needs `hdr: Keep`, as with the other encoders.
 Closed captions inside the video data, as in American TV, are lost. Subtitle tracks are kept.
 Audio is copied unless the profile converts it.
@@ -533,6 +534,31 @@ such a file can take twice as long. Report mode cannot know that yet, so it show
 - `minSavingPercent` does not bring the original back if bars were cut off.
 - The look at the start needs about 10 seconds for a film in Full HD, in report mode too, and more in 4K or from a slow share.
 - It is not allowed with `copy` and `ffv1`, which do not change the picture.
+
+## Noise
+
+Old films, dark scenes and recordings of analogue TV have noise. It changes with every frame, so it takes a large part
+of the file. This removes it:
+
+```yaml
+  video:
+    denoise: Light      # or Medium, Strong; default: the noise stays
+```
+
+In a test with a generated video, weak noise, `Light` and H.265, the file was 30% smaller and closer to the picture
+without noise than before. With `Medium` it was 45% smaller.
+
+- **Fine texture is lost with the noise.** `Light` hardly changes a clean picture. `Strong` makes it visibly softer, and
+  moving things can leave a faint trail. Start with `Light`, and look at one file first.
+- **The grain of films is often intended.** Without `denoise`, AV1 can keep the look of it in a small file with `filmGrain`.
+  The two do not work together.
+- It works on every video of the library, also on those without noise.
+- It takes hardly any time compared with the encoder.
+- `verify.vmaf` and `targetVMAF` compare with the original after its noise was removed. They do not tell how much
+  texture was lost.
+- `minSavingPercent` does not bring the original back.
+- For interlaced videos, set [`interlaced: Deinterlace`](#interlaced-video), too. Otherwise the two half-pictures are mixed.
+- It is not allowed with `copy` and `ffv1`.
 
 ## Interlaced video
 

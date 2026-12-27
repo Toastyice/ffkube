@@ -594,6 +594,16 @@ spec:
                         - RestoreFilm
                         type: string
                     type: object
+                  denoise:
+                    description: |-
+                      Denoise removes noise, such as the grain of old films and dark scenes, which makes files
+                      much smaller. Fine texture gets lost, too: hardly any with Light, visibly with Strong.
+                      Without it, the noise stays.
+                    enum:
+                    - Light
+                    - Medium
+                    - Strong
+                    type: string
                   ffv1:
                     description: |-
                       FFV1 makes lossless videos for archives: "ffv1: {}". They are many times
@@ -1251,16 +1261,17 @@ spec:
                     and not allowed with copy, ffv1 and prores
                   rule: has(self.pixelFormat) == (has(self.x265) || has(self.svtav1)
                     || has(self.x264) || has(self.vp9))
-                - message: maxWidth, blackBars, hdr, interlaced and deinterlace are
-                    not allowed with copy, which does not change the video
+                - message: maxWidth, blackBars, denoise, hdr, interlaced and deinterlace
+                    are not allowed with copy, which does not change the video
                   rule: '!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars)
-                    || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))'
-                - message: 'maxWidth, blackBars: Crop, hdr: ToneMap, deinterlace and
-                    interlaced other than Ignore are not allowed with ffv1, which
+                    || has(self.denoise) || has(self.hdr) || has(self.interlaced)
+                    || has(self.deinterlace))'
+                - message: 'maxWidth, denoise, blackBars: Crop, hdr: ToneMap, deinterlace
+                    and interlaced other than Ignore are not allowed with ffv1, which
                     keeps every pixel'
-                  rule: '!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars)
-                    && self.blackBars != ''Keep'') || (has(self.hdr) && self.hdr ==
-                    ''ToneMap'') || has(self.deinterlace) || (has(self.interlaced)
+                  rule: '!has(self.ffv1) || !(has(self.maxWidth) || has(self.denoise)
+                    || (has(self.blackBars) && self.blackBars != ''Keep'') || (has(self.hdr)
+                    && self.hdr == ''ToneMap'') || has(self.deinterlace) || (has(self.interlaced)
                     && self.interlaced != ''Ignore''))'
                 - message: hdr Keep needs the 10-bit pixelFormat yuv420p10le
                   rule: '!has(self.hdr) || self.hdr != ''Keep'' || has(self.ffv1)
@@ -1282,6 +1293,9 @@ spec:
                 - message: targetVMAF does not work with svtav1.filmGrain, because
                     VMAF takes new grain for damage
                   rule: '!has(self.targetVMAF) || !has(self.svtav1) || !has(self.svtav1.filmGrain)'
+                - message: denoise does not work with svtav1.filmGrain, which needs
+                    the grain of the source to describe it
+                  rule: '!has(self.denoise) || !has(self.svtav1) || !has(self.svtav1.filmGrain)'
             required:
             - container
             - video

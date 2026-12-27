@@ -176,6 +176,10 @@ command that encodes also runs `cropdetect` on every full frame, before the crop
 to a file as soon as the picture is larger than expected. Then the result is thrown away and the file encoded
 again with the area of the whole film. The original only moves after a run without such a finding.
 
+Noise is removed with `hqdn3d`. In a test with generated noise, `nlmeans`, `fftdnoiz` and `vaguedenoiser` came closer to the clean
+picture, but in 640x360 they reached 9, 40 and 29 frames per second, and `hqdn3d` more than 100. Full HD has nine
+times as many pixels, so with `nlmeans` a film would take days. It runs after scaling, which removes some noise already.
+
 Each encoder gets its own block in the profile: `x265:`, `svtav1:`, `x264:` or `vp9:`. Quality numbers mean
 different things in different encoders, so a shared `crf` field would invite mistakes.
 A profile has no field for extra ffmpeg arguments, because it would bypass the checks before an original

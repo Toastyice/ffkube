@@ -116,6 +116,14 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	if b := s.Video.BlackBars; b != "" && b != v1alpha1.BlackBarsKeep && b != v1alpha1.BlackBarsCrop {
 		bad("spec.video.blackBars: must be Keep or Crop")
 	}
+	if d := s.Video.Denoise; d != "" {
+		if d != v1alpha1.DenoiseLight && d != v1alpha1.DenoiseMedium && d != v1alpha1.DenoiseStrong {
+			bad("spec.video.denoise: must be Light, Medium or Strong")
+		}
+		if x := s.Video.SVTAV1; x != nil && x.FilmGrain != nil {
+			bad("spec.video.denoise: does not work with svtav1.filmGrain, which needs the grain of the source")
+		}
+	}
 	validateTarget(&s.Video, bad)
 	switch s.Video.HDR {
 	case "": // only left by setDefaults with copy

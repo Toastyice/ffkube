@@ -14,7 +14,7 @@ spec:
 
   video:
     copy: {}                      # instead of x265. It has no options, and pixelFormat, maxWidth, blackBars,
-                                  # hdr, interlaced and deinterlace are not allowed next to it
+                                  # denoise, hdr, interlaced and deinterlace are not allowed next to it
 
   audio:
     # MP4 cannot store these. Without the rule, files with such tracks are refused.

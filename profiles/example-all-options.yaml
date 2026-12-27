@@ -37,6 +37,7 @@ spec:
     pixelFormat: yuv420p10le      # 10-bit; yuv420p is 8-bit
     maxWidth: 3840                # scales wider videos down, never enlarges
     blackBars: Crop               # cuts off black bars; default: Keep
+    denoise: Light                # Light, Medium or Strong; default: the noise stays
     hdr: Keep                     # HDR10: Keep needs 10-bit; ToneMap makes SDR; default Refuse
     interlaced: Deinterlace       # TV recordings and many DVDs: Ignore (default), Refuse or
                                   # Deinterlace; the last two check the pictures of each file

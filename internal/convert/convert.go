@@ -371,7 +371,7 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 	}
 	video := pl.Video()
 	want := spec.Verify.MinSavingPercent
-	if want == 0 || video.Copied() || video.Source.Codec != video.Codec || pl.Scaled || pl.Cropped || pl.ToneMapped || pl.Deinterlaced {
+	if want == 0 || video.Copied() || video.Source.Codec != video.Codec || pl.Scaled || pl.Cropped || pl.Denoised || pl.ToneMapped || pl.Deinterlaced {
 		return out, nil
 	}
 	oldBytes, newBytes := src[video.Source.Index].Bytes, got[0].Bytes

@@ -20,7 +20,7 @@ the container.
 - **Kubernetes only:** profiles and libraries are YAML that is checked when you apply it, and
   the queue is `kubectl get transcodes`; no database, no web interface
 - **More than video:** audio to Opus, AAC, AC-3 or FLAC, an additional stereo track, the same
-  loudness in every file, choice of languages and default tracks, HDR10, HDR to SDR, interlaced video, black bars, MKV, MP4 or MOV
+  loudness in every file, choice of languages and default tracks, HDR10, HDR to SDR, interlaced video, black bars, noise, MKV, MP4 or MOV
 - **Visible results:** space saved per library, metrics and a Grafana dashboard
 
 ```
@@ -103,7 +103,7 @@ This profile keeps all audio and subtitle tracks and copies them as they are.
 | | |
 |---|---|
 | [Installation](docs/install.md) | Helm, Flux and Kustomize, choice of nodes, CPU and memory, uninstall |
-| [Profiles](docs/profiles.md) | encoders, audio, subtitles, HDR, interlaced video, black bars |
+| [Profiles](docs/profiles.md) | encoders, audio, subtitles, HDR, interlaced video, black bars, noise |
 | [Usage](docs/usage.md) | commands, converting a single file, folders, trash, statistics, Grafana |
 | [Design](docs/design.md) | how it works, and how originals are protected |
 | [Development](docs/development.md) | build, tests, releases |

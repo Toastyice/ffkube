@@ -22,6 +22,7 @@ without the `v`, the version of the Helm chart.
   [Loudness](docs/profiles.md#loudness)
 - New, off by default: `maxConversions` in a library limits how many of its files are converted at the same time. See
   [Only some nodes for a library](docs/usage.md#only-some-nodes-for-a-library)
+- New, off by default: `denoise` in a profile removes noise, which makes files smaller. See [Noise](docs/profiles.md#noise)
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`

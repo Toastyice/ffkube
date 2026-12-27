@@ -174,14 +174,15 @@ const (
 // else in each of them, belong in that block.
 // +kubebuilder:validation:XValidation:rule="[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9), has(self.copy), has(self.ffv1), has(self.prores)].exists_one(set, set)",message="exactly one encoder block (x265, svtav1, x264, vp9, copy, ffv1 or prores) is required"
 // +kubebuilder:validation:XValidation:rule="has(self.pixelFormat) == (has(self.x265) || has(self.svtav1) || has(self.x264) || has(self.vp9))",message="pixelFormat is required with x265, svtav1, x264 and vp9, and not allowed with copy, ffv1 and prores"
-// +kubebuilder:validation:XValidation:rule="!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars) || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))",message="maxWidth, blackBars, hdr, interlaced and deinterlace are not allowed with copy, which does not change the video"
-// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars) && self.blackBars != 'Keep') || (has(self.hdr) && self.hdr == 'ToneMap') || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, blackBars: Crop, hdr: ToneMap, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
+// +kubebuilder:validation:XValidation:rule="!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars) || has(self.denoise) || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))",message="maxWidth, blackBars, denoise, hdr, interlaced and deinterlace are not allowed with copy, which does not change the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || has(self.denoise) || (has(self.blackBars) && self.blackBars != 'Keep') || (has(self.hdr) && self.hdr == 'ToneMap') || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, denoise, blackBars: Crop, hdr: ToneMap, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
 // +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || has(self.ffv1) || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p10le')",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
 // +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p')",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
 // +kubebuilder:validation:XValidation:rule="!has(self.deinterlace) || (has(self.interlaced) && self.interlaced == 'Deinterlace')",message="the deinterlace block needs interlaced: Deinterlace"
 // +kubebuilder:validation:XValidation:rule="!has(self.targetVMAF) || has(self.x265) || has(self.svtav1) || has(self.x264) || has(self.vp9)",message="targetVMAF needs an encoder with a crf: x265, svtav1, x264 or vp9"
 // +kubebuilder:validation:XValidation:rule="!has(self.targetVMAF) || !(has(self.x265) || has(self.x264)) || self.targetVMAF.maxCRF <= 51",message="targetVMAF.maxCRF must be at most 51 with x265 and x264"
 // +kubebuilder:validation:XValidation:rule="!has(self.targetVMAF) || !has(self.svtav1) || !has(self.svtav1.filmGrain)",message="targetVMAF does not work with svtav1.filmGrain, because VMAF takes new grain for damage"
+// +kubebuilder:validation:XValidation:rule="!has(self.denoise) || !has(self.svtav1) || !has(self.svtav1.filmGrain)",message="denoise does not work with svtav1.filmGrain, which needs the grain of the source to describe it"
 type VideoSpec struct {
 	// PixelFormat is yuv420p (8-bit) or yuv420p10le (10-bit). It is required with
 	// x265, svtav1, x264 and vp9. The others decide it themselves.
@@ -196,6 +197,11 @@ type VideoSpec struct {
 	// is the default. Crop cuts them off, if they are black from the first frame to the
 	// last. maxWidth then counts for what is left, the width in crf for the original.
 	BlackBars BlackBarsPolicy `json:"blackBars,omitempty"`
+
+	// Denoise removes noise, such as the grain of old films and dark scenes, which makes files
+	// much smaller. Fine texture gets lost, too: hardly any with Light, visibly with Strong.
+	// Without it, the noise stays.
+	Denoise DenoiseStrength `json:"denoise,omitempty"`
 
 	// HDR decides about videos with high dynamic range. Refuse, the default, leaves
 	// them where they are. Keep converts HDR10, and checks that colours and brightness
@@ -248,6 +254,15 @@ type BlackBarsPolicy string
 const (
 	BlackBarsKeep BlackBarsPolicy = "Keep"
 	BlackBarsCrop BlackBarsPolicy = "Crop"
+)
+
+// +kubebuilder:validation:Enum=Light;Medium;Strong
+type DenoiseStrength string
+
+const (
+	DenoiseLight  DenoiseStrength = "Light"
+	DenoiseMedium DenoiseStrength = "Medium"
+	DenoiseStrong DenoiseStrength = "Strong"
 )
 
 // +kubebuilder:validation:Enum=Refuse;Keep;ToneMap

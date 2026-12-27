@@ -51,6 +51,7 @@ type Plan struct {
 	Height       int
 	Scaled       bool // to a smaller size
 	Cropped      bool // black bars are cut off
+	Denoised     bool
 	ToneMapped   bool // from HDR to normal colours
 	Deinterlaced bool
 	Progressive  bool    // the result must not be marked as interlaced
@@ -258,6 +259,11 @@ func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, 
 		filters = append(filters, "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0")
 		reason += ", cropped to an even size"
 	}
+	if filter := denoisers[spec.Denoise]; filter != "" {
+		p.Denoised = true
+		filters = append(filters, filter) // a smaller size has less noise already
+		reason += ", less noise"
+	}
 	if p.ToneMapped = toneMaps(s, spec); p.ToneMapped {
 		filters = append(filters, toneMapFilter(s, enc.pixelFormat)) // slow, so after the size is smaller
 		reason += ", HDR turned into normal colours"
@@ -293,7 +299,7 @@ func (p *Plan) KeepVideo(reason string) *Plan {
 	// A copy keeps the stored size, also if the video is to be turned for display.
 	c.Width, c.Height = p.Outputs[0].Source.Width, p.Outputs[0].Source.Height
 	c.frames = 1
-	c.Scaled, c.Cropped, c.ToneMapped, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, false, false, ""
+	c.Scaled, c.Cropped, c.Denoised, c.ToneMapped, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, false, false, false, ""
 	c.Unchanged, c.inputArgs, c.outputArgs = true, enc.inputArgs, enc.outputArgs
 	return &c
 }
