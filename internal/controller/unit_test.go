@@ -617,7 +617,7 @@ func TestDescribeSuccess(t *testing.T) {
 	} {
 		tr := &v1alpha1.Transcode{Spec: v1alpha1.TranscodeSpec{Source: "a.mkv", SourceBytes: tc.source},
 			Status: v1alpha1.TranscodeStatus{Action: "converted", OutputBytes: tc.output, Message: "no result"}}
-		if got := describeSuccess(tr); got != tc.want {
+		if got := describeSuccess(tr.Spec.Source, tr.Spec.SourceBytes, &tr.Status); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}

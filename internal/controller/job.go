@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -19,9 +20,53 @@ import (
 
 const gib = 1 << 30
 
-// newJob builds the Job for one file. The profile is copied into it, so
-// later edits do not affect a conversion that has started.
+// newJob builds the Job for one file of a library.
 func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof *v1alpha1.TranscodeProfile) (*batchv1.Job, error) {
+	labels := encoderLabels()
+	labels[labelLibrary] = lib.Name
+	report := lib.Spec.Mode == v1alpha1.ModeReport
+	if report {
+		labels[labelMode] = string(v1alpha1.ModeReport)
+	}
+	claim, _, err := o.share(lib.Spec.Claim)
+	if err != nil {
+		return nil, err
+	}
+	media := func(p string) string { return path.Join(mediaMount, p) }
+	args := []string{
+		"--input=" + media(lib.Spec.InputPath),
+		"--output=" + media(lib.Spec.OutputPath),
+		"--staging=" + media(lib.Spec.StagingPath),
+		"--trash=" + media(lib.Spec.Trash.Path),
+		"--trash-retention=" + lib.Spec.Trash.Retention.Duration.String(),
+	}
+	if report {
+		args = append(args, "--dry-run")
+	}
+	return o.conversionJob(conversion{
+		name: t.Name, namespace: t.Namespace, labels: labels, claim: claim, profile: prof, args: args,
+		source: media(path.Join(lib.Spec.InputPath, t.Spec.Source)), sourceBytes: t.Spec.SourceBytes, sourceModTime: t.Spec.SourceModTime.Time,
+		mounts: []corev1.VolumeMount{{Name: "media", MountPath: mediaMount, ReadOnly: report}},
+	})
+}
+
+// conversion is what differs between the Jobs of libraries and of FFmpegJobs.
+type conversion struct {
+	name, namespace string
+	labels          map[string]string
+	claim           string
+	profile         *v1alpha1.TranscodeProfile
+	args            []string // folders and what to do with the original
+	source          string   // in the pod
+	sourceBytes     int64
+	sourceModTime   time.Time
+	mounts          []corev1.VolumeMount // of the volume "media"
+}
+
+// conversionJob copies the profile into the Job, so later edits do not affect a
+// conversion that has started.
+func (o *Options) conversionJob(c conversion) (*batchv1.Job, error) {
+	prof := c.profile
 	profileJSON, err := json.Marshal(&v1alpha1.TranscodeProfile{
 		TypeMeta:   metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: v1alpha1.KindTranscodeProfile},
 		ObjectMeta: metav1.ObjectMeta{Name: prof.Name},
@@ -30,38 +75,18 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 	if err != nil {
 		return nil, err
 	}
-	labels := encoderLabels()
-	labels[labelLibrary] = lib.Name
-	report := lib.Spec.Mode == v1alpha1.ModeReport
-	if report {
-		labels[labelMode] = string(v1alpha1.ModeReport)
-	}
-
-	claim, _, err := o.share(&lib.Spec)
-	if err != nil {
-		return nil, err
-	}
-	_, volume := scratchFor(&prof.Spec.Resources, t.Spec.SourceBytes)
-	media := func(p string) string { return path.Join(mediaMount, p) }
-	args := []string{
+	_, volume := scratchFor(&prof.Spec.Resources, c.sourceBytes)
+	args := slices.Concat(c.args, []string{
 		"--profile=env:" + profileEnv,
-		"--input=" + media(lib.Spec.InputPath),
-		"--output=" + media(lib.Spec.OutputPath),
-		"--staging=" + media(lib.Spec.StagingPath),
-		"--trash=" + media(lib.Spec.Trash.Path),
-		"--trash-retention=" + lib.Spec.Trash.Retention.Duration.String(),
 		"--scratch=" + scratchMount,
 		"--scratch-limit=" + strconv.FormatInt(convert.ScratchGuard(volume), 10),
 		"--progress-addr=:" + strconv.Itoa(convert.ProgressPort),
 		"--report-file=/dev/termination-log",
-		"--expect-bytes=" + strconv.FormatInt(t.Spec.SourceBytes, 10),
-		"--expect-mtime=" + strconv.FormatInt(t.Spec.SourceModTime.Unix(), 10),
+		"--expect-bytes=" + strconv.FormatInt(c.sourceBytes, 10),
+		"--expect-mtime=" + strconv.FormatInt(c.sourceModTime.Unix(), 10),
 		"--",
-		media(path.Join(lib.Spec.InputPath, t.Spec.Source)),
-	}
-	if report {
-		args = slices.Insert(args, 0, "--dry-run")
-	}
+		c.source,
+	})
 	for i := range args {
 		args[i] = escape(args[i])
 	}
@@ -96,27 +121,24 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 				{Name: "TMPDIR", Value: scratchMount},
 			},
 			Ports:     []corev1.ContainerPort{{Name: "progress", ContainerPort: convert.ProgressPort}},
-			Resources: o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes),
+			Resources: o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, c.sourceBytes),
 			SecurityContext: &corev1.SecurityContext{
 				AllowPrivilegeEscalation: ptr.To(false),
 				ReadOnlyRootFilesystem:   ptr.To(true),
 				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 			},
-			VolumeMounts: []corev1.VolumeMount{
-				{Name: "media", MountPath: mediaMount, ReadOnly: report},
-				{Name: "scratch", MountPath: scratchMount},
-			},
+			VolumeMounts: append(c.mounts, corev1.VolumeMount{Name: "scratch", MountPath: scratchMount}),
 		}},
 		Volumes: []corev1.Volume{
 			{Name: "media", VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim}}},
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: c.claim}}},
 			{Name: "scratch", VolumeSource: corev1.VolumeSource{
 				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(volume, resource.BinarySI)}}},
 		},
 	}
 
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: t.Name, Namespace: t.Namespace, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: c.name, Namespace: c.namespace, Labels: c.labels},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:          ptr.To(o.Retries),
 			ActiveDeadlineSeconds: ptr.To(int64(o.JobDeadline.Seconds())),
@@ -138,7 +160,7 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 				},
 			}},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				ObjectMeta: metav1.ObjectMeta{Labels: c.labels},
 				Spec:       pod,
 			},
 		},

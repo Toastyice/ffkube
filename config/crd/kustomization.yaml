@@ -1,6 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - ffkube.io_ffmpegjobs.yaml
   - ffkube.io_medialibraries.yaml
   - ffkube.io_transcodeprofiles.yaml
   - ffkube.io_transcodes.yaml

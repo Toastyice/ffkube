@@ -65,6 +65,12 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		return ctrl.Result{}, err
 	}
 
+	var single v1alpha1.FFmpegJobList
+	if err := r.List(ctx, &single, ns, client.UnsafeDisableDeepCopy); err != nil {
+		return ctrl.Result{}, err
+	}
+	observeFFmpegJobs(single.Items)
+
 	profiles, err := r.profiles(ctx)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -79,7 +85,23 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	refused := map[string]bool{} // by library
 	now := time.Now()
 	waiting := candidates(transcodes.Items, jobs.Items, libraries)
-	r.Refused.keep(waiting)
+	first := readyFFmpegJobs(single.Items, jobs.Items)
+	uids := make([]types.UID, 0, len(first)+len(waiting))
+	for _, j := range first {
+		uids = append(uids, j.UID)
+	}
+	for _, t := range waiting {
+		uids = append(uids, t.UID)
+	}
+	r.Refused.keep(uids)
+
+	free, stopped, err := r.startFFmpegJobs(ctx, first, profiles, free, now)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if stopped {
+		refused[""] = true // no library has this name
+	}
 	for _, t := range waiting {
 		if len(free) == 0 {
 			break
@@ -87,7 +109,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		// The status of the library or the Transcode explains each of these.
 		lib := libraries[t.Spec.Library]
 		prof := profiles[lib.Spec.ProfileRef.Name]
-		if _, _, err := r.Options.share(&lib.Spec); err != nil {
+		if _, _, err := r.Options.share(lib.Spec.Claim); err != nil {
 			continue
 		}
 		if prof == nil || checkPaths(&lib.Spec) != nil || checkOverlap(lib, libs.Items) != nil || heldBack(t, lib) != "" || started[resultOf(t, lib)] {
@@ -175,16 +197,70 @@ func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode,
 	if err != nil {
 		return false, err
 	}
-	if err := controllerutil.SetControllerReference(t, job, r.Scheme()); err != nil {
-		return false, err
-	}
-	if err := r.Create(ctx, job); isRefusal(err) {
-		return false, fmt.Errorf("%w: %w", errRefused, err)
-	} else if err != nil && !apierrors.IsAlreadyExists(err) {
+	if err := r.create(ctx, t, job); err != nil {
 		return false, err
 	}
 	log.FromContext(ctx).Info("started", "file", t.Spec.Source, "transcode", t.Name)
 	return true, nil
+}
+
+// startFFmpegJobs goes first, because someone usually waits for these. The status of each
+// explains why it does not start. It returns the nodes that are left, and whether
+// Kubernetes refused a Job.
+func (r *QueueReconciler) startFFmpegJobs(ctx context.Context, ready []*v1alpha1.FFmpegJob, profiles map[string]*v1alpha1.TranscodeProfile,
+	free []*corev1.Node, now time.Time) (left []*corev1.Node, refused bool, err error) {
+	for _, j := range ready {
+		prof := profiles[j.Spec.ProfileRef.Name]
+		if _, _, err := r.Options.share(j.Spec.Claim); err != nil || prof == nil || r.Refused.paused(j.UID, now) {
+			continue
+		}
+		node := smallest(free, r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, j.Status.SourceBytes).Requests)
+		if node == nil {
+			continue
+		}
+		if ok, err := r.startFFmpegJob(ctx, j, prof); errors.Is(err, errRefused) {
+			log.FromContext(ctx).Info("job refused", "file", j.Spec.Inputs.File, "ffmpegjob", j.Name, "reason", err.Error())
+			r.Refused.add(j.UID, err, now)
+			return free, true, nil // the next one follows soon, see refusedInterval
+		} else if err != nil {
+			return free, false, fmt.Errorf("start %s: %w", j.Name, err)
+		} else if ok {
+			free = without(free, node)
+		}
+	}
+	return free, false, nil
+}
+
+// startFFmpegJob does the same as start for an FFmpegJob.
+func (r *QueueReconciler) startFFmpegJob(ctx context.Context, cached *v1alpha1.FFmpegJob, prof *v1alpha1.TranscodeProfile) (bool, error) {
+	j := &v1alpha1.FFmpegJob{}
+	if err := r.Live.Get(ctx, client.ObjectKeyFromObject(cached), j); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if j.UID != cached.UID || !mayStartFFmpegJob(j) {
+		return false, nil
+	}
+	job, err := newFFmpegJob(r.Options, j, prof)
+	if err != nil {
+		return false, err
+	}
+	if err := r.create(ctx, j, job); err != nil {
+		return false, err
+	}
+	log.FromContext(ctx).Info("started", "file", j.Spec.Inputs.File, "ffmpegjob", j.Name)
+	return true, nil
+}
+
+func (r *QueueReconciler) create(ctx context.Context, owner client.Object, job *batchv1.Job) error {
+	if err := controllerutil.SetControllerReference(owner, job, r.Scheme()); err != nil {
+		return err
+	}
+	if err := r.Create(ctx, job); isRefusal(err) {
+		return fmt.Errorf("%w: %w", errRefused, err)
+	} else if err != nil && !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	return nil
 }
 
 // freeNodes returns the usable nodes without a conversion, minus one for each
@@ -291,6 +367,7 @@ func (r *QueueReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("queue").
 		Watches(&v1alpha1.Transcode{}, one).
+		Watches(&v1alpha1.FFmpegJob{}, one).
 		Watches(&v1alpha1.MediaLibrary{}, one).
 		Watches(&v1alpha1.TranscodeProfile{}, one).
 		Watches(&batchv1.Job{}, one).

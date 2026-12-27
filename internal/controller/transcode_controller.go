@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -110,7 +111,7 @@ func (r *TranscodeReconciler) cleanUp(ctx context.Context, t *v1alpha1.Transcode
 		return err
 	}
 	if job != nil {
-		return r.deleteJob(ctx, job) // its removal triggers the next call
+		return deleteJob(ctx, r.Client, job) // its removal triggers the next call
 	}
 	before := t.DeepCopy()
 	controllerutil.RemoveFinalizer(t, v1alpha1.JobFinalizer)
@@ -132,15 +133,15 @@ func (r *TranscodeReconciler) sync(ctx context.Context, t *v1alpha1.Transcode) (
 	}
 	switch {
 	case end != nil:
-		return ctrl.Result{}, r.finish(ctx, t, job, end)
+		return ctrl.Result{}, finish(ctx, r.Live, st, job, end)
 	case t.Spec.Suspend && job != nil && job.DeletionTimestamp.IsZero():
 		// Look once more: the pod may have started since the last time, and
 		// the status then stays like this until the pod is gone.
-		if err := r.follow(ctx, t, job); err != nil {
+		if err := r.Options.follow(ctx, r.Live, st, job); err != nil {
 			return ctrl.Result{}, err
 		}
 		st.Message = "stopping"
-		return ctrl.Result{}, r.deleteJob(ctx, job)
+		return ctrl.Result{}, deleteJob(ctx, r.Client, job)
 	case t.Spec.Suspend && job == nil:
 		*st = v1alpha1.TranscodeStatus{Phase: v1alpha1.PhaseSuspended, StartTime: st.StartTime}
 	case job == nil:
@@ -152,7 +153,7 @@ func (r *TranscodeReconciler) sync(ctx context.Context, t *v1alpha1.Transcode) (
 	case !job.DeletionTimestamp.IsZero():
 		st.Message = "stopping"
 	default:
-		return ctrl.Result{RequeueAfter: r.Options.PollInterval}, r.follow(ctx, t, job)
+		return ctrl.Result{RequeueAfter: r.Options.PollInterval}, r.Options.follow(ctx, r.Live, st, job)
 	}
 	return ctrl.Result{}, nil
 }
@@ -214,32 +215,38 @@ func (r *TranscodeReconciler) sameResult(ctx context.Context, t *v1alpha1.Transc
 }
 
 func (r *TranscodeReconciler) job(ctx context.Context, t *v1alpha1.Transcode) (*batchv1.Job, error) {
+	return ownJob(ctx, r.Live, t, t.Name)
+}
+
+var errForeignJob = errors.New("belongs to something else")
+
+// ownJob returns the Job of a Transcode or FFmpegJob, or nil.
+func ownJob(ctx context.Context, live client.Reader, owner client.Object, name string) (*batchv1.Job, error) {
 	var job batchv1.Job
-	if err := r.Live.Get(ctx, client.ObjectKeyFromObject(t), &job); err != nil {
+	if err := live.Get(ctx, client.ObjectKey{Namespace: owner.GetNamespace(), Name: name}, &job); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	if !metav1.IsControlledBy(&job, t) {
-		return nil, fmt.Errorf("job %s belongs to something else", job.Name)
+	if !metav1.IsControlledBy(&job, owner) {
+		return nil, fmt.Errorf("job %s %w", job.Name, errForeignJob)
 	}
 	return &job, nil
 }
 
 // deleteJob keeps the Job visible until its pod is really gone, so that a
 // second pod cannot start while the first one is still writing.
-func (r *TranscodeReconciler) deleteJob(ctx context.Context, job *batchv1.Job) error {
+func deleteJob(ctx context.Context, c client.Client, job *batchv1.Job) error {
 	if !job.DeletionTimestamp.IsZero() {
 		return nil
 	}
-	return client.IgnoreNotFound(r.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationForeground)))
+	return client.IgnoreNotFound(c.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationForeground)))
 }
 
-// follow updates a Transcode whose Job is active.
-func (r *TranscodeReconciler) follow(ctx context.Context, t *v1alpha1.Transcode, job *batchv1.Job) error {
-	pod, err := r.latestPod(ctx, job)
+// follow updates the status while the Job is active.
+func (o *Options) follow(ctx context.Context, live client.Reader, st *v1alpha1.TranscodeStatus, job *batchv1.Job) error {
+	pod, err := latestPod(ctx, live, job)
 	if err != nil {
 		return err
 	}
-	st := &t.Status
 	phase := v1alpha1.PhaseRunning
 	if pod == nil || pod.Spec.NodeName == "" {
 		phase = v1alpha1.PhasePending
@@ -264,7 +271,7 @@ func (r *TranscodeReconciler) follow(ctx context.Context, t *v1alpha1.Transcode,
 		st.Message = waitingFor(pod)
 		return nil
 	}
-	if p, err := r.progress(ctx, pod); err == nil {
+	if p, err := o.progress(ctx, pod); err == nil {
 		st.TranscodeProgress = shownProgress(p)
 		if p.ShareSilent {
 			st.Message = "waits, because the media share does not answer"
@@ -319,7 +326,7 @@ func waitingFor(pod *corev1.Pod) string {
 	return "starting"
 }
 
-func (r *TranscodeReconciler) progress(ctx context.Context, pod *corev1.Pod) (convert.Progress, error) {
+func (o *Options) progress(ctx context.Context, pod *corev1.Pod) (convert.Progress, error) {
 	var p convert.Progress
 	if pod.Status.PodIP == "" {
 		return p, fmt.Errorf("pod has no address")
@@ -329,7 +336,7 @@ func (r *TranscodeReconciler) progress(ctx context.Context, pod *corev1.Pod) (co
 	if err != nil {
 		return p, err
 	}
-	resp, err := r.Options.HTTP.Do(req)
+	resp, err := o.HTTP.Do(req)
 	if err != nil {
 		return p, err
 	}
@@ -340,9 +347,9 @@ func (r *TranscodeReconciler) progress(ctx context.Context, pod *corev1.Pod) (co
 	return p, json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&p)
 }
 
-func (r *TranscodeReconciler) latestPod(ctx context.Context, job *batchv1.Job) (*corev1.Pod, error) {
+func latestPod(ctx context.Context, live client.Reader, job *batchv1.Job) (*corev1.Pod, error) {
 	var pods corev1.PodList
-	if err := r.Live.List(ctx, &pods, client.InNamespace(job.Namespace), client.MatchingLabels{batchv1.JobNameLabel: job.Name}); err != nil {
+	if err := live.List(ctx, &pods, client.InNamespace(job.Namespace), client.MatchingLabels{batchv1.JobNameLabel: job.Name}); err != nil {
 		return nil, err
 	}
 	if len(pods.Items) == 0 {
@@ -354,13 +361,12 @@ func (r *TranscodeReconciler) latestPod(ctx context.Context, job *batchv1.Job) (
 }
 
 // finish records the outcome of a Job that has ended.
-func (r *TranscodeReconciler) finish(ctx context.Context, t *v1alpha1.Transcode, job *batchv1.Job, end *batchv1.JobCondition) error {
-	pod, err := r.latestPod(ctx, job)
+func finish(ctx context.Context, live client.Reader, st *v1alpha1.TranscodeStatus, job *batchv1.Job, end *batchv1.JobCondition) error {
+	pod, err := latestPod(ctx, live, job)
 	if err != nil {
 		return err
 	}
 	report := readReport(pod)
-	st := &t.Status
 	*st = v1alpha1.TranscodeStatus{StartTime: startTime(job), CompletionTime: &end.LastTransitionTime}
 	if pod != nil {
 		st.Node = pod.Spec.NodeName
@@ -471,7 +477,7 @@ func (r *TranscodeReconciler) expire(ctx context.Context, t *v1alpha1.Transcode)
 	case left > 0:
 		return ctrl.Result{RequeueAfter: left}, nil
 	case job != nil:
-		return ctrl.Result{}, r.deleteJob(ctx, job) // its removal triggers the next call
+		return ctrl.Result{}, deleteJob(ctx, r.Client, job) // its removal triggers the next call
 	}
 	return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, t))
 }
@@ -485,7 +491,7 @@ func (r *TranscodeReconciler) retry(ctx context.Context, t *v1alpha1.Transcode) 
 			return false, err
 		}
 		if job != nil {
-			return false, r.deleteJob(ctx, job)
+			return false, deleteJob(ctx, r.Client, job)
 		}
 		before := t.DeepCopy()
 		// Keep the start time: it marks that the file may be in the trash.
@@ -509,18 +515,18 @@ func (r *TranscodeReconciler) announce(before, now *v1alpha1.Transcode) {
 	switch now.Status.Phase {
 	case v1alpha1.PhaseSucceeded:
 		observeFinished(now)
-		r.Events.Eventf(now, nil, corev1.EventTypeNormal, "Succeeded", "Convert", "%s", describeSuccess(now))
+		r.Events.Eventf(now, nil, corev1.EventTypeNormal, "Succeeded", "Convert", "%s", describeSuccess(now.Spec.Source, now.Spec.SourceBytes, &now.Status))
 	case v1alpha1.PhaseFailed:
 		observeFinished(now)
 		r.Events.Eventf(now, nil, corev1.EventTypeWarning, "Failed", "Convert", "%s: %.500s", now.Spec.Source, now.Status.Message)
 	}
 }
 
-func describeSuccess(t *v1alpha1.Transcode) string {
-	if t.Status.OutputBytes == 0 { // the result could not be read
-		return fmt.Sprintf("%s: %s", t.Spec.Source, t.Status.Message)
+func describeSuccess(source string, bytes int64, st *v1alpha1.TranscodeStatus) string {
+	if st.OutputBytes == 0 { // the result could not be read
+		return fmt.Sprintf("%s: %s", source, st.Message)
 	}
-	return fmt.Sprintf("%s: %s, %s", t.Spec.Source, t.Status.Action, convert.SizeChange(t.Spec.SourceBytes, t.Status.OutputBytes))
+	return fmt.Sprintf("%s: %s, %s", source, st.Action, convert.SizeChange(bytes, st.OutputBytes))
 }
 
 func (r *TranscodeReconciler) SetupWithManager(mgr ctrl.Manager) error {

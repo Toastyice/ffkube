@@ -37,7 +37,7 @@ func fakeServer(t *testing.T, funcs interceptor.Funcs, objects ...client.Object)
 			t.Fatal(err)
 		}
 	}
-	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(&v1alpha1.Transcode{}, &v1alpha1.MediaLibrary{}).WithInterceptorFuncs(funcs).Build()
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(&v1alpha1.Transcode{}, &v1alpha1.MediaLibrary{}, &v1alpha1.FFmpegJob{}).WithInterceptorFuncs(funcs).Build()
 }
 
 func waitingEntry() *v1alpha1.Transcode {

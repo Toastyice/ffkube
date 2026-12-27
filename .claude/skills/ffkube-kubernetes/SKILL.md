@@ -16,6 +16,7 @@ for the test that belongs to the change.
 | `LibraryReconciler` | folder content, profile | `Transcode` | `MediaLibrary` |
 | `QueueReconciler` | everything, always the same single request | Job | nothing; notes refused Jobs in memory |
 | `TranscodeReconciler` | one Transcode, its Job and pod | deletes Job, expired `Transcode` | `Transcode` |
+| `FFmpegJobReconciler` | one FFmpegJob, its file, Job and pod | deletes Job, never the `FFmpegJob` | `FFmpegJob` |
 
 Keep one writer per status. Two writers overwrite each other, and because
 patches here are merge patches, nothing reports it. If the queue knows

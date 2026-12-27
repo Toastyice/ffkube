@@ -104,7 +104,7 @@ This profile keeps all audio and subtitle tracks and copies them as they are.
 |---|---|
 | [Installation](docs/install.md) | Helm, Flux and Kustomize, choice of nodes, CPU and memory, uninstall |
 | [Profiles](docs/profiles.md) | encoders, audio, subtitles, HDR, interlaced video |
-| [Usage](docs/usage.md) | commands, folders, trash, statistics, Grafana |
+| [Usage](docs/usage.md) | commands, converting a single file, folders, trash, statistics, Grafana |
 | [Design](docs/design.md) | how it works, and how originals are protected |
 | [Development](docs/development.md) | build, tests, releases |
 | [All options of a profile](profiles/example-all-options.yaml) | with a comment for each |

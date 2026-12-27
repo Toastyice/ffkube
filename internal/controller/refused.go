@@ -9,8 +9,6 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/Toastyice/ffkube/api/v1alpha1"
 )
 
 const (
@@ -24,7 +22,7 @@ const (
 var errRefused = errors.New("refused by Kubernetes")
 
 // refusals are the files whose Job Kubernetes refused. The queue notes them, and the
-// TranscodeReconciler shows the reason. After a restart the queue finds out again.
+// reconciler of the file shows the reason. After a restart the queue finds out again.
 type refusals struct {
 	mu    sync.Mutex
 	files map[types.UID]refusal
@@ -45,16 +43,16 @@ func (r *refusals) add(uid types.UID, err error, now time.Time) {
 }
 
 // keep forgets all files that no longer wait.
-func (r *refusals) keep(waiting []*v1alpha1.Transcode) {
+func (r *refusals) keep(waiting []types.UID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.files) == 0 {
 		return
 	}
 	left := map[types.UID]refusal{}
-	for _, t := range waiting {
-		if f, ok := r.files[t.UID]; ok {
-			left[t.UID] = f
+	for _, uid := range waiting {
+		if f, ok := r.files[uid]; ok {
+			left[uid] = f
 		}
 	}
 	r.files = left

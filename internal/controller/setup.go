@@ -23,7 +23,13 @@ func Setup(mgr ctrl.Manager, o *Options) error {
 	if err := (&QueueReconciler{Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o, Refused: refused}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	return (&TranscodeReconciler{
+	if err := (&TranscodeReconciler{
+		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o, Refused: refused,
+		Events: mgr.GetEventRecorder("ffkube"),
+	}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	return (&FFmpegJobReconciler{
 		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Options: o, Refused: refused,
 		Events: mgr.GetEventRecorder("ffkube"),
 	}).SetupWithManager(mgr)

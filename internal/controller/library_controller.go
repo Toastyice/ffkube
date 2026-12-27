@@ -81,7 +81,7 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if lib.Spec.Suspend {
 		return "Suspended", "suspended", nil
 	}
-	claim, media, err := r.Options.share(&lib.Spec)
+	claim, media, err := r.Options.share(lib.Spec.Claim)
 	if err != nil {
 		return "InvalidClaim", err.Error(), nil
 	}

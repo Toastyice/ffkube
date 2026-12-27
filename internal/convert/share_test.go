@@ -118,7 +118,7 @@ func TestFailedStagingLeavesNothing(t *testing.T) {
 	if err := e.req.Folders.check(e.req.Source); err != nil {
 		t.Fatal(err)
 	}
-	j, err := openJob(e.req.Folders, e.req.Source)
+	j, err := openJob(e.req.Folders, e.req.Source, "")
 	if err != nil {
 		t.Fatal(err)
 	}

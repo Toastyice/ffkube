@@ -18,7 +18,8 @@ var (
 		s.AddKnownTypes(GroupVersion,
 			&TranscodeProfile{}, &TranscodeProfileList{},
 			&MediaLibrary{}, &MediaLibraryList{},
-			&Transcode{}, &TranscodeList{})
+			&Transcode{}, &TranscodeList{},
+			&FFmpegJob{}, &FFmpegJobList{})
 		metav1.AddToGroupVersion(s, GroupVersion)
 		return nil
 	})

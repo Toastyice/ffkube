@@ -68,6 +68,10 @@ type Request struct {
 	Scratch string
 	// KeepOriginal leaves the source where it is.
 	KeepOriginal bool
+	// ID tells requests for the same source apart, such as with two profiles. Runs with
+	// the same ID are attempts of one request: the next one goes on where the last one
+	// stopped, and does nothing if that was a success.
+	ID string
 	// ExpectBytes and ExpectMtime (Unix seconds) name the version of the
 	// source that was queued. 0 accepts any.
 	ExpectBytes, ExpectMtime int64
@@ -207,10 +211,13 @@ func (c *Converter) lookTwice(ctx context.Context, src string, look func() error
 
 func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	began := time.Now()
+	if req.Folders.Trash == "" && !req.KeepOriginal {
+		return nil, errors.New("the trash folder is not set")
+	}
 	if err := req.Folders.check(req.Source); err != nil {
 		return nil, err
 	}
-	job, err := openJob(req.Folders, req.Source)
+	job, err := openJob(req.Folders, req.Source, req.ID)
 	if err != nil {
 		return nil, err
 	}

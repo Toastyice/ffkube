@@ -1,0 +1,283 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: ffmpegjobs.ffkube.io
+spec:
+  group: ffkube.io
+  names:
+    categories:
+    - media
+    kind: FFmpegJob
+    listKind: FFmpegJobList
+    plural: ffmpegjobs
+    singular: ffmpegjob
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.file
+      name: File
+      type: string
+    - jsonPath: .spec.profileRef.name
+      name: Profile
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.node
+      name: Node
+      type: string
+    - jsonPath: .status.progressPercent
+      name: Progress
+      type: integer
+    - jsonPath: .status.remaining
+      name: Remaining
+      type: string
+    - jsonPath: .status.output
+      name: Output
+      type: string
+    - jsonPath: .status.message
+      name: Message
+      type: string
+    - jsonPath: .status.stage
+      name: Stage
+      priority: 1
+      type: string
+    - jsonPath: .status.fps
+      name: FPS
+      priority: 1
+      type: integer
+    - jsonPath: .status.sourceVideo
+      name: Source
+      priority: 1
+      type: string
+    - jsonPath: .status.outputVideo
+      name: Result
+      priority: 1
+      type: string
+    - jsonPath: .status.savedPercent
+      name: Saved
+      priority: 1
+      type: integer
+    - jsonPath: .status.duration
+      name: Duration
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      priority: 1
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          FFmpegJob converts one file, once. The original stays where it is. It goes ahead of all
+          files of libraries that still wait, but does not interrupt a running conversion.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: FFmpegJobSpec paths are relative to the media share.
+            properties:
+              claim:
+                description: |-
+                  Claim is the PersistentVolumeClaim of the media share. Without it, this is the claim
+                  of the operator. See claim of a MediaLibrary.
+                maxLength: 253
+                pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                type: string
+              inputs:
+                properties:
+                  file:
+                    description: File to convert. It is only read.
+                    minLength: 1
+                    type: string
+                required:
+                - file
+                type: object
+              outputPath:
+                description: |-
+                  OutputPath is the folder for the result. The file gets the name of the input, with
+                  the extension of the profile's container. An existing file is never overwritten.
+                minLength: 1
+                type: string
+              profileRef:
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              stagingPath:
+                default: .ffkube-staging
+                description: |-
+                  StagingPath holds the finished file until it is published. It must be on the
+                  same filesystem as outputPath. Several FFmpegJobs can share it.
+                minLength: 1
+                type: string
+              suspend:
+                description: Suspend stops the conversion, or keeps it from starting.
+                type: boolean
+            required:
+            - inputs
+            - outputPath
+            - profileRef
+            type: object
+            x-kubernetes-validations:
+            - message: only suspend can be changed; delete the FFmpegJob and create
+                it again
+              rule: has(self.claim) == has(oldSelf.claim) && (!has(self.claim) ||
+                self.claim == oldSelf.claim) && self.inputs == oldSelf.inputs && self.outputPath
+                == oldSelf.outputPath && self.stagingPath == oldSelf.stagingPath &&
+                self.profileRef == oldSelf.profileRef
+          status:
+            properties:
+              action:
+                description: |-
+                  Action is converted, moved or resumed. In a report it is convert, move
+                  or refuse.
+                type: string
+              averageFps:
+                description: AverageFPS is the encoding speed in frames per second.
+                format: int32
+                type: integer
+              completionTime:
+                format: date-time
+                type: string
+              crf:
+                description: CRF is what targetVMAF of the profile led to for this
+                  file.
+                format: int32
+                type: integer
+              dropped:
+                description: |-
+                  Dropped lists the tracks that a conversion would remove. Only in a
+                  report; otherwise they are in the log.
+                items:
+                  type: string
+                type: array
+              duration:
+                description: Duration is the time from the first check to the published
+                  file.
+                type: string
+              file:
+                description: File is a short form of spec.source for lists.
+                type: string
+              fps:
+                description: FPS is how many frames per second were encoded so far,
+                  on average.
+                format: int32
+                type: integer
+              frames:
+                description: Frames is how many video frames were encoded.
+                format: int64
+                type: integer
+              message:
+                type: string
+              node:
+                type: string
+              output:
+                description: Output is relative to the library's output folder.
+                type: string
+              outputBytes:
+                format: int64
+                type: integer
+              outputVideo:
+                description: OutputVideo is codec and size of the result.
+                type: string
+              phase:
+                enum:
+                - Pending
+                - Running
+                - Suspended
+                - Succeeded
+                - Failed
+                - Reported
+                type: string
+              progressPercent:
+                format: int32
+                type: integer
+              remaining:
+                description: Remaining is the estimated time until the encoding or
+                  scoring ends.
+                type: string
+              savedPercent:
+                format: int32
+                type: integer
+              sourceBytes:
+                description: |-
+                  SourceBytes and SourceModTime are the version of the file that is converted. They
+                  are set once everything is ready for a start.
+                format: int64
+                type: integer
+              sourceModTime:
+                format: date-time
+                type: string
+              sourceVideo:
+                description: SourceVideo is codec and size of the original, like "h264
+                  2560x1440".
+                type: string
+              speed:
+                description: 'Speed compares with playback: at 0.50x, one hour of
+                  video takes two.'
+                type: string
+              stage:
+                description: |-
+                  Stage is Checking, Sampling, Encoding or Copying, Verifying, Comparing,
+                  Scoring or Publishing.
+                type: string
+              startTime:
+                description: |-
+                  StartTime is set once a conversion has started. From then on the
+                  original may be in the trash. A report never sets it.
+                format: date-time
+                type: string
+              trash:
+                description: Trash is where the original is, relative to the trash
+                  folder.
+                type: string
+              videoKept:
+                description: VideoKept means re-encoding was not worth it.
+                type: boolean
+              vmaf:
+                description: |-
+                  VMAF is the average likeness to the original, from 0 to 100. It is
+                  text, because Kubernetes advises against fractions in numbers.
+                type: string
+              vmafLow:
+                description: VMAFLow is the score that all but the worst 1% of frames
+                  reach.
+                type: string
+              warnings:
+                items:
+                  type: string
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the name may have at most 40 characters
+          rule: size(self.metadata.name) <= 40
+    served: true
+    storage: true
+    subresources:
+      status: {}

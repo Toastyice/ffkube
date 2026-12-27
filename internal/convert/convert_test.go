@@ -334,7 +334,7 @@ func TestInterruptedMoveIsResumed(t *testing.T) {
 	for _, moved := range []bool{false, true} {
 		e := newEnv(t, hevcClip, "ep.mkv", "anime-h265")
 		must(e.req.Folders.check("ep.mkv"))
-		j, err := openJob(e.req.Folders, "ep.mkv")
+		j, err := openJob(e.req.Folders, "ep.mkv", "")
 		must(err)
 		fi, _ := os.Stat(e.src())
 		must(os.MkdirAll(j.dir, 0o755))
@@ -420,6 +420,61 @@ func TestKeepOriginal(t *testing.T) {
 	}
 	if _, err := e.convert(); !errors.Is(err, ErrExists) {
 		t.Errorf("second run: %v", err)
+	}
+}
+
+// Two requests for one file, such as with two profiles, know nothing of each other.
+func TestRequestsWithID(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, animeClip, "ep.mkv", "anime-h265")
+	e.req.KeepOriginal, e.req.ID, e.req.Folders.Trash = true, "first", ""
+	original, err := os.ReadFile(e.src())
+	must(err)
+
+	// The first one was stopped before it could publish.
+	must(e.req.Folders.check(e.req.Source))
+	j, err := openJob(e.req.Folders, e.req.Source, "first")
+	must(err)
+	fi, err := os.Stat(e.src())
+	must(err)
+	tmp := filepath.Join(e.req.Scratch, "x")
+	e.write(tmp, []byte("result of the first"))
+	must(j.stage(t.Context(), tmp, &state{Source: "ep.mkv", SourceBytes: fi.Size(), SourceModTime: fi.ModTime(),
+		Output: "ep.mkv", KeepOriginal: true}, 0o644))
+	j.close()
+
+	second := e.req
+	second.ID, second.Folders.Output = "second", filepath.Join(e.TempDir(), "other")
+	r, err := e.conv.Convert(t.Context(), second)
+	if err != nil || r.Action != "converted" {
+		t.Fatalf("the second request: %+v, %v", r, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(second.Folders.Output, "ep.mkv")); len(got) == 0 || string(got) == "result of the first" {
+		t.Error("the second request published the result of the first")
+	}
+
+	for range 2 { // the first retry publishes, the next one finds nothing to do
+		if r := e.mustConvert(); r.Action != "resumed" {
+			t.Error(r.Action)
+		}
+	}
+	if got, _ := os.ReadFile(e.out("ep.mkv")); string(got) != "result of the first" {
+		t.Error("the first request published something else")
+	}
+	if got, _ := os.ReadFile(e.src()); !bytes.Equal(got, original) {
+		t.Error("the original was changed")
+	}
+}
+
+func TestTrashIsOnlyOptionalIfTheOriginalStays(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, animeClip, "ep.mkv", "anime-h265")
+	e.req.Folders.Trash = ""
+	if _, err := e.convert(); err == nil {
+		t.Error("accepted")
+	}
+	if _, err := os.Stat(e.src()); err != nil || len(files(t, e.req.Folders.Output)) != 0 {
+		t.Errorf("something was moved: %v", err)
 	}
 }
 
@@ -624,7 +679,7 @@ func TestSecondRunIsLockedOut(t *testing.T) {
 	if err := e.req.Folders.check("ep.mkv"); err != nil {
 		t.Fatal(err)
 	}
-	j, err := openJob(e.req.Folders, "ep.mkv")
+	j, err := openJob(e.req.Folders, "ep.mkv", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -646,7 +701,7 @@ func TestResume(t *testing.T) {
 		if err := e.req.Folders.check(e.req.Source); err != nil {
 			t.Fatal(err)
 		}
-		j, err := openJob(e.req.Folders, e.req.Source)
+		j, err := openJob(e.req.Folders, e.req.Source, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1017,7 +1072,7 @@ func TestPruneRecords(t *testing.T) {
 	if got := files(t, staging); len(got) != 4 {
 		t.Errorf("removed too early: %v", got)
 	}
-	busy, err := openJob(e.req.Folders, "ep.mkv")
+	busy, err := openJob(e.req.Folders, "ep.mkv", "")
 	must(err)
 	must(PruneRecords(staging, time.Hour, now.Add(2*time.Hour)))
 	if got := files(t, staging); len(got) != 5 { // and the lock

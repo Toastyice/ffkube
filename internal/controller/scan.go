@@ -189,9 +189,11 @@ func folders(s *v1alpha1.MediaLibrarySpec) []folder {
 	return []folder{{"inputPath", s.InputPath}, {"outputPath", s.OutputPath}, {"stagingPath", s.StagingPath}, {"trash.path", s.Trash.Path}}
 }
 
-func overlap(a, b string) bool {
-	a, b = path.Clean(a)+"/", path.Clean(b)+"/"
-	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+func overlap(a, b string) bool { return within(a, b) || within(b, a) }
+
+// within reports whether a is b or below it.
+func within(a, b string) bool {
+	return strings.HasPrefix(path.Clean(a)+"/", path.Clean(b)+"/")
 }
 
 // checkPaths rejects folders outside the share and folders inside each other.

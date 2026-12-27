@@ -28,6 +28,13 @@ var (
 		Name: "ffkube_transcode_seconds_total",
 		Help: "Run time of successful transcodes that encoded video, including checks and copying.",
 	}, []string{"library", "worker"})
+	// FFmpegJobs have no library. Their names would create a new time series each.
+	ffmpegJobs = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "ffkube_ffmpegjobs", Help: "FFmpegJobs by phase. Finished ones count until someone deletes them.",
+	}, []string{"phase"})
+	ffmpegJobsFinished = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "ffkube_ffmpegjobs_finished_total", Help: "Finished FFmpegJobs by phase.",
+	}, []string{"phase"})
 	// These come from the status of the library, so they survive a restart.
 	libraryFiles = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "ffkube_library_files", Help: "Successful files since the library was created, converted or moved unchanged.",
@@ -41,7 +48,11 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(libraryFiles, librarySourceBytes, libraryOutputBytes, queueSize, finished, savedBytes, encodedFrames, encodedSeconds)
+	metrics.Registry.MustRegister(libraryFiles, librarySourceBytes, libraryOutputBytes, queueSize, finished, savedBytes, encodedFrames, encodedSeconds, ffmpegJobs, ffmpegJobsFinished)
+	// Without a first value of 0, Prometheus would not notice the first one that ends.
+	for _, p := range []v1alpha1.Phase{v1alpha1.PhaseSucceeded, v1alpha1.PhaseFailed} {
+		ffmpegJobsFinished.WithLabelValues(string(p))
+	}
 }
 
 func observeLibrary(name string, s *v1alpha1.LibraryStatistics) {
@@ -94,8 +105,30 @@ func observeFinished(t *v1alpha1.Transcode) {
 	if saved := t.Spec.SourceBytes - t.Status.OutputBytes; t.Status.OutputBytes > 0 && saved > 0 {
 		savedBytes.WithLabelValues(t.Spec.Library).Add(float64(saved))
 	}
-	if t.Status.Frames > 0 && t.Status.Duration != nil {
-		encodedFrames.WithLabelValues(t.Spec.Library, t.Status.Node).Add(float64(t.Status.Frames))
-		encodedSeconds.WithLabelValues(t.Spec.Library, t.Status.Node).Add(t.Status.Duration.Seconds())
+	observeSpeed(t.Spec.Library, &t.Status)
+}
+
+func observeSpeed(library string, st *v1alpha1.TranscodeStatus) {
+	if st.Frames > 0 && st.Duration != nil {
+		encodedFrames.WithLabelValues(library, st.Node).Add(float64(st.Frames))
+		encodedSeconds.WithLabelValues(library, st.Node).Add(st.Duration.Seconds())
 	}
+}
+
+// observeFFmpegJobs sets every phase, also to 0, so that nothing disappears.
+func observeFFmpegJobs(all []v1alpha1.FFmpegJob) {
+	now := map[v1alpha1.Phase]int{}
+	for i := range all {
+		now[cmp.Or(all[i].Status.Phase, v1alpha1.PhasePending)]++
+	}
+	for _, p := range []v1alpha1.Phase{v1alpha1.PhasePending, v1alpha1.PhaseRunning, v1alpha1.PhaseSuspended, v1alpha1.PhaseSucceeded, v1alpha1.PhaseFailed} {
+		ffmpegJobs.WithLabelValues(string(p)).Set(float64(now[p]))
+	}
+}
+
+// observeFFmpegJobFinished counts no saved space, because the original stays. For the
+// speed of the worker, the library is empty.
+func observeFFmpegJobFinished(st *v1alpha1.TranscodeStatus) {
+	ffmpegJobsFinished.WithLabelValues(string(st.Phase)).Inc()
+	observeSpeed("", st)
 }

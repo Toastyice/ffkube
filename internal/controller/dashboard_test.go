@@ -21,7 +21,7 @@ func metricLabels(t *testing.T) map[string][]string {
 	t.Helper()
 	labels := map[string][]string{}
 	desc := regexp.MustCompile(`fqName: "([^"]+)".*variableLabels: \{([^}]*)\}`)
-	for _, c := range []prometheus.Collector{queueSize, encodedFrames, encodedSeconds, libraryFiles, librarySourceBytes, libraryOutputBytes} {
+	for _, c := range []prometheus.Collector{queueSize, encodedFrames, encodedSeconds, libraryFiles, librarySourceBytes, libraryOutputBytes, ffmpegJobs, ffmpegJobsFinished} {
 		ch := make(chan *prometheus.Desc, 1)
 		c.Describe(ch)
 		m := desc.FindStringSubmatch((<-ch).String())

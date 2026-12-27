@@ -187,8 +187,8 @@ func TestChartValues(t *testing.T) {
 			}
 		}
 	}
-	if crds != 3 {
-		t.Errorf("%d CRDs, want 3", crds)
+	if crds != 4 {
+		t.Errorf("%d CRDs, want 4", crds)
 	}
 
 	for _, typo := range []string{"conversion.node={a}", "conversion.jobDeadline=2d", "media.claim=", "media.moreClaims={a,a}", "conversion.runAsUser=0"} {

@@ -6,6 +6,14 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
+## Unreleased
+
+- New: an `FFmpegJob` converts one file, once, with a profile and without a library. The original stays where it
+  is. It goes ahead of waiting library files. See [One file, once](docs/usage.md#one-file-once)
+- New metrics, dashboard panels and an example alert for `FFmpegJob`s
+- `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
+  with `--keep-original`
+
 ## 0.1.0
 
 The first version that is not a test release. It is still young, so try it with copies of your files first. Not

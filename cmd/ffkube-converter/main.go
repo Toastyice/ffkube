@@ -60,6 +60,7 @@ func run(args []string) int {
 		scratchMax  = fs.Int64("scratch-limit", 0, "stop if the result needs more than this many `bytes` in --scratch; 0 means no limit")
 		threads     = fs.Int("threads", 0, "encoder threads; 0 uses all available cores, up to the container's CPU limit")
 		keep        = fs.Bool("keep-original", false, "leave the source where it is")
+		id          = fs.String("id", "", "`name` of this request, if several convert the same source; a retry needs the same one")
 		retention   = fs.Duration("trash-retention", 0, "after a success, remove trash older than this; 0 keeps it")
 		progress    = fs.String("progress-addr", "", "serve progress as JSON on this `address`")
 		reportFile  = fs.String("report-file", "", "write the result or error to this `file`")
@@ -117,7 +118,8 @@ func run(args []string) int {
 
 	folders := convert.Folders{Input: *input, Output: *output, Staging: *staging, Trash: *trash}
 	for name, dir := range map[string]string{"input": *input, "output": *output, "staging": *staging, "trash": *trash} {
-		if dir == "" && (!*dryRun || name == "output") {
+		optional := *dryRun && name != "output" || *keep && name == "trash"
+		if dir == "" && !optional {
 			return bad("--" + name + " is required")
 		}
 	}
@@ -126,7 +128,7 @@ func run(args []string) int {
 		return bad(err)
 	}
 	req := convert.Request{
-		Profile: prof, Folders: folders, Source: rel, Scratch: *scratch, KeepOriginal: *keep,
+		Profile: prof, Folders: folders, Source: rel, Scratch: *scratch, KeepOriginal: *keep, ID: *id,
 		ExpectBytes: *expectBytes, ExpectMtime: *expectMtime,
 	}
 	var res *convert.Result

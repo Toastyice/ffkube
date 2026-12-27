@@ -29,6 +29,44 @@ A failed file stays listed until you retry it or delete the `Transcode`.
 Deleting a library stops its running conversions. Deleting a `Transcode` stops
 it too, but the next scan queues the file again; suspend it to cancel for good.
 
+## One file, once
+
+An `FFmpegJob` converts a single file with a [profile](profiles.md), without a library. Use it to try a
+profile on one film, or from a script:
+
+```yaml
+apiVersion: ffkube.io/v1alpha1
+kind: FFmpegJob
+metadata:
+  name: film-av1
+  namespace: ffkube
+spec:
+  inputs:
+    file: movies/film.mkv     # paths are relative to the media share
+  outputPath: converted
+  profileRef:
+    name: example-av1
+```
+
+```sh
+kubectl get ffmpegjobs                              # progress, result, or what it waits for
+kubectl annotate ffmpegjob NAME ffkube.io/retry=1   # try a failed one again
+kubectl delete ffmpegjob NAME                       # stop it
+```
+
+- **The original stays where it is.** ffmpeg reads it through a read-only mount. The result is checked like
+  that of a library, and never overwrites a file.
+- It takes the next free node, before all waiting files of libraries, and ignores their `schedule`.
+  A running conversion is not interrupted.
+- The result has the name of the input, with the extension of the profile's container. A file that a
+  `skip` rule matches is copied unchanged.
+- Start it when the file is complete. Unlike a library, it does not wait until a file stops changing.
+- It stays after a success until you delete it. If it is in Git, it does not run again.
+- To change anything but `suspend`, delete it and create it again.
+- Finished files wait in `.ffkube-staging` at the top of the share. If `outputPath` is on another
+  filesystem, set `stagingPath` to a folder there.
+- The [metrics, dashboard and alert](#statistics-and-metrics) count it apart from the libraries.
+
 ## See what would happen first
 
 Set `mode: Report` in a `MediaLibrary`. Each file is then only inspected, by a
@@ -145,13 +183,16 @@ Metrics on port 8080: the same totals as `ffkube_library_files`,
 `ffkube_library_source_bytes` and `ffkube_library_output_bytes`; and since the operator
 started `ffkube_transcodes`, `ffkube_transcodes_finished_total`,
 `ffkube_saved_bytes_total` (without files that became larger), `ffkube_transcode_frames_total` and
-`ffkube_transcode_seconds_total`. Speed of each worker in frames per second:
+`ffkube_transcode_seconds_total`. `FFmpegJob`s have their
+own: `ffkube_ffmpegjobs` by phase, and `ffkube_ffmpegjobs_finished_total` since the operator started. In
+`ffkube_transcode_frames_total` and `ffkube_transcode_seconds_total` their `library` is empty.
+Speed of each worker in frames per second:
 `sum by (worker) (increase(ffkube_transcode_frames_total[7d])) / sum by (worker) (increase(ffkube_transcode_seconds_total[7d]))`.
 
 ### Grafana dashboard
 
-It shows the queue, failed files, the space saved per library, and the speed of each
-worker. Prometheus, or something compatible such as VictoriaMetrics, must collect the
+It shows the queue, failed files, the space saved per library, the speed of each
+worker, and the `FFmpegJob`s. The choice of a library does not affect the last ones. Prometheus, or something compatible such as VictoriaMetrics, must collect the
 metrics of the operator. Then choose one way:
 
 - By hand: import [ffkube.json](../config/dashboard/ffkube.json) in Grafana.
@@ -164,7 +205,7 @@ Choose the data source at the top of the dashboard. It must have the type Promet
 ### Alert for failed files
 
 [config/alerts](../config/alerts/ffkube.yaml) has a rule that fires as long as a library has failed files.
-It ends when you [retry or delete](#everyday-commands) them. A further failure in the same library does
+A second one does the same for `FFmpegJob`s. It ends when you [retry or delete](#everyday-commands) them. A further failure in the same library does
 not start a new alert, so look at the whole list.
 
 - With the Prometheus Operator or the operator of VictoriaMetrics: `kubectl apply -f config/alerts/ffkube.yaml`.

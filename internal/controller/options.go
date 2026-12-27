@@ -4,6 +4,7 @@
 //   - QueueReconciler decides what may start and creates Jobs.
 //   - TranscodeReconciler follows Jobs and is the only writer of Transcode
 //     status.
+//   - FFmpegJobReconciler does the same for FFmpegJobs, which users create.
 package controller
 
 import (
@@ -65,6 +66,7 @@ const (
 
 	containerName = "convert"
 	mediaMount    = "/media"
+	inputMount    = "/input" // of an FFmpegJob; the same share, read-only
 	scratchMount  = "/scratch"
 	profileEnv    = "MEDIA_PROFILE"
 )
@@ -85,18 +87,18 @@ func ConverterImage(operator string) (string, error) {
 // isReport reports whether a Job only looks at its file.
 func isReport(j *batchv1.Job) bool { return j.Labels[labelMode] == string(v1alpha1.ModeReport) }
 
-// share returns the claim of a library, and where the operator itself sees it.
-func (o *Options) share(lib *v1alpha1.MediaLibrarySpec) (claim, root string, err error) {
+// share returns the claim that a library or an FFmpegJob names, and where the operator itself sees it.
+func (o *Options) share(name string) (claim, root string, err error) {
 	switch {
-	case lib.Claim == "":
+	case name == "":
 		return o.MediaClaim, o.MediaRoot, nil
-	case lib.Claim == o.MediaClaim:
+	case name == o.MediaClaim:
 		// Two spellings of one share would hide that the folders of two libraries overlap.
-		return "", "", fmt.Errorf("claim %s is the one of the operator, so leave out claim", lib.Claim)
-	case !slices.Contains(o.MoreClaims, lib.Claim):
-		return "", "", fmt.Errorf("the operator does not have the claim %s; add it to media.moreClaims in the chart, or see --more-claims", lib.Claim)
+		return "", "", fmt.Errorf("claim %s is the one of the operator, so leave out claim", name)
+	case !slices.Contains(o.MoreClaims, name):
+		return "", "", fmt.Errorf("the operator does not have the claim %s; add it to media.moreClaims in the chart, or see --more-claims", name)
 	}
-	return lib.Claim, filepath.Join(o.ClaimsRoot, lib.Claim), nil
+	return name, filepath.Join(o.ClaimsRoot, name), nil
 }
 
 // heldBack explains why a library in report mode does not start a file, or

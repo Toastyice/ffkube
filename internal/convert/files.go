@@ -34,7 +34,9 @@ func (f Folders) check(source string) error {
 	real := make([]string, len(paths))
 	var device uint64
 	for i, p := range paths {
-		if p.path == "" {
+		if p.path == "" && p.name == "trash" {
+			continue // Convert allows this only if the original stays
+		} else if p.path == "" {
 			return fmt.Errorf("the %s folder is not set", p.name)
 		}
 		if i > 0 { // a missing input folder is an error, not something to create
@@ -125,16 +127,21 @@ func (s *state) result(action string, took time.Duration) *Result {
 type job struct {
 	folders Folders
 	source  string
+	id      string // see Request.ID
 	key     string
 	dir     string
 	lock    *os.File
 }
 
-func openJob(f Folders, source string) (*job, error) {
+func openJob(f Folders, source, id string) (*job, error) {
 	source = filepath.Clean(source)
-	sum := sha256.Sum256([]byte(source))
+	name := source
+	if id != "" {
+		name += "\x00" + id // no path contains this
+	}
+	sum := sha256.Sum256([]byte(name))
 	key := hex.EncodeToString(sum[:8])
-	j := &job{folders: f, source: source, key: key, dir: filepath.Join(f.Staging, key)}
+	j := &job{folders: f, source: source, id: id, key: key, dir: filepath.Join(f.Staging, key)}
 	var err error
 	if j.lock, err = lockFile(j.dir + ".lock"); err != nil {
 		return nil, fmt.Errorf("lock %s: %w", source, err)
@@ -338,7 +345,8 @@ func (j *job) finish(st *state) error {
 // hears of the success, and the next one must not report a missing source.
 func (j *job) cleanUp(st *state) error {
 	j.removeEmptyFolders()
-	if st.KeepOriginal {
+	// Without an ID, the next run may be a new request for the same file.
+	if st.KeepOriginal && j.id == "" {
 		return os.RemoveAll(j.dir)
 	}
 	st.Done = true
@@ -382,7 +390,7 @@ func (j *job) resume(req Request) (*state, error) {
 	}
 	fi, err := os.Lstat(filepath.Join(j.folders.Input, st.Source))
 	if st.Done {
-		if errors.Is(err, fs.ErrNotExist) && req.expects(st.SourceBytes, st.SourceModTime) {
+		if (errors.Is(err, fs.ErrNotExist) || st.KeepOriginal) && req.expects(st.SourceBytes, st.SourceModTime) {
 			return &st, nil
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err

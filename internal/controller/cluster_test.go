@@ -339,9 +339,14 @@ func (c *cluster) pods() []corev1.Pod {
 // pod waits for the active, scheduled pod of a file and marks it running.
 func (c *cluster) pod(source string) *corev1.Pod {
 	c.Helper()
+	return c.podOfJob(source, func() string { return c.bySource()[source].Name })
+}
+
+func (c *cluster) podOfJob(what string, job func() string) *corev1.Pod {
+	c.Helper()
 	var found *corev1.Pod
-	c.eventually("a running pod for "+source, func() (bool, string) {
-		name := c.bySource()[source].Name
+	c.eventually("a running pod for "+what, func() (bool, string) {
+		name := job()
 		for _, p := range c.pods() {
 			if p.Labels[batchv1.JobNameLabel] == name && p.Spec.NodeName != "" && p.DeletionTimestamp.IsZero() &&
 				(p.Status.Phase == corev1.PodPending || p.Status.Phase == corev1.PodRunning) {

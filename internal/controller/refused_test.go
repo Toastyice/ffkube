@@ -143,7 +143,7 @@ func TestRefusals(t *testing.T) {
 	if r.reason("1") == "" { // stays until the next try has an outcome
 		t.Error("no reason")
 	}
-	r.keep([]*v1alpha1.Transcode{{ObjectMeta: metav1.ObjectMeta{UID: "2"}}})
+	r.keep([]types.UID{"2"})
 	if r.reason("1") != "" {
 		t.Error("kept the reason of a file that no longer waits")
 	}

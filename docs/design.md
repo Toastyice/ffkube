@@ -26,6 +26,7 @@ in/ ──scan──> operator ──creates──> Transcode ──creates─�
 | `TranscodeProfile` | how to convert | you |
 | `MediaLibrary` | which folders, which profile | you |
 | `Transcode` | one file, with progress and result | the operator |
+| `FFmpegJob` | one file, once, without a library | you |
 
 There are two programs in two images. The **operator** scans folders, manages the
 queue and creates Jobs; it mounts the share read-only. The **converter** runs in

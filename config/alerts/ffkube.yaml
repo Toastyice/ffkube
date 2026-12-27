@@ -17,3 +17,9 @@ spec:
           annotations:
             summary: "ffkube: failed files in library {{ $labels.library }}: {{ $value }}"
             description: "See the reasons with: kubectl get transcodes -A -o wide"
+        - alert: FfkubeJobsFailed
+          expr: sum(ffkube_ffmpegjobs{phase="Failed"}) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: "ffkube: failed FFmpegJobs: {{ $value }}"
+            description: "See the reasons with: kubectl get ffmpegjobs -A"
