@@ -21,11 +21,12 @@ func TestDenoise(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			// The random colours of gradients ignore the seed, so they are named.
 			clean := filepath.Join(t.TempDir(), "clean.mkv")
-			must(ffmpeg("-f", "lavfi", "-i", "gradients=s=320x180:r=24:d=1:speed=0.02:seed=1,drawgrid=w=40:h=40:c=white,gblur=1,format=yuv420p", "-c:v", "ffv1", clean))
+			must(ffmpeg("-f", "lavfi", "-i", "gradients=s=320x180:r=24:d=1:speed=0.02:seed=1:nb_colors=2:c0=0x204060:c1=0xC08040:x0=0:y0=0:x1=320:y1=180,drawgrid=w=40:h=40:c=white,gblur=1,format=yuv420p", "-c:v", "ffv1", clean))
 			convert := func(strength v1alpha1.DenoiseStrength) (psnr float64, bytes int64) {
 				e := newEnv(t, animeClip, "film.mkv", "gameplay-h265")
-				must(ffmpeg("-i", clean, "-vf", "noise=alls=8:allf=t:all_seed=1", "-c:v", "libx265", "-crf", "6", "-x265-params", "log-level=error", e.src()))
+				must(ffmpeg("-i", clean, "-vf", "noise=alls=10:allf=t:all_seed=1", "-c:v", "libx265", "-crf", "6", "-x265-params", "log-level=error", e.src()))
 				spec := &e.req.Profile.Spec
 				change(spec)
 				spec.Video.X265.Preset = "veryfast"
