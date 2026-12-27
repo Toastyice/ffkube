@@ -1,6 +1,7 @@
 package convert
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -802,6 +803,30 @@ func TestResume(t *testing.T) {
 			t.Error("reported success without an output")
 		}
 	})
+	for _, trashed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("damaged staged file is not published, original in the trash: %v", trashed), func(t *testing.T) {
+			t.Parallel()
+			e, j, st := stage(t)
+			original, err := os.ReadFile(e.src())
+			must(err)
+			where := e.src()
+			if trashed {
+				must(j.trash(e.src(), st))
+				where = filepath.Join(e.req.Folders.Trash, st.Trash)
+			}
+			must(os.Truncate(j.staged(), st.OutputBytes-1))
+			j.close()
+			if _, err := e.convert(); err == nil {
+				t.Error("accepted")
+			}
+			if f := files(t, e.req.Folders.Output); len(f) != 0 {
+				t.Errorf("published: %v", f)
+			}
+			if got, err := os.ReadFile(where); err != nil || !bytes.Equal(got, original) {
+				t.Errorf("the original is not where it was: %v", err)
+			}
+		})
+	}
 	t.Run("state pointing outside the folders is refused", func(t *testing.T) {
 		t.Parallel()
 		e, j, st := stage(t)
