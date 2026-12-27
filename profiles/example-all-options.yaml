@@ -71,6 +71,8 @@ spec:
 
   audio:
     keepLanguages: [jpn, eng, und]    # und = tracks without a language; default: all
+    defaultLanguages: [jpn, eng]  # starts by itself: the first of these that the file has;
+                                  # default: as in the original
     whenNoMatch: KeepAll          # if no track matches: KeepAll (default) or Fail
     convertLossless:              # FLAC, TrueHD, PCM and so on; other tracks are copied
       codec: opus                 # opus (best for its size), aac (plays almost everywhere),
@@ -91,6 +93,7 @@ spec:
 
   subtitles:
     keepLanguages: [eng, und]     # if no track matches, none is kept; default: all
+    defaultLanguages: [eng]       # like for audio, but no subtitles that are only for signs
     whenUnsupported: Fail         # if the container cannot store one, such as Blu-ray
                                   # subtitles in mp4: Remove (default) or Fail
 

@@ -148,7 +148,8 @@ func special(s media.Stream) bool {
 func stereoOf(s media.Stream, spec *v1alpha1.AudioStereoSpec) (Output, error) {
 	o, err := encodeAudio(s, &v1alpha1.AudioEncodeSpec{Codec: spec.Codec, Bitrate: spec.Bitrate, MaxChannels: 2})
 	// The title of the original often names its codec and channels.
-	o.Args = append(o.Args, "-metadata:s:{n}", "title=Stereo", "-disposition:{n}", "-default")
+	o.Args = append(o.Args, "-metadata:s:{n}", "title=Stereo")
+	o.Default = new(false)
 	o.Reason = "added stereo version"
 	return o, err
 }

@@ -121,7 +121,8 @@ func nothingToDo(info *media.Info, video media.Stream, spec *v1alpha1.TranscodeP
 	if p.addAudio(audio, spec.Audio) != nil || p.addSubtitles(subtitles, spec.Subtitles) != nil {
 		return false
 	}
-	return len(p.Outputs) == len(audio)+len(subtitles) && !slices.ContainsFunc(p.Outputs, func(o Output) bool { return !o.Copied() })
+	changes := func(o Output) bool { return !o.Copied() || o.Default != nil && *o.Default != isDefault(o.Source) }
+	return len(p.Outputs) == len(audio)+len(subtitles) && !slices.ContainsFunc(p.Outputs, changes)
 }
 
 // packetFilters bring a video into one form. Formats store the same H.264 and H.265

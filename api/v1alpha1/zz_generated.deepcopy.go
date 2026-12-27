@@ -54,6 +54,11 @@ func (in *AudioSpec) DeepCopyInto(out *AudioSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.DefaultLanguages != nil {
+		in, out := &in.DefaultLanguages, &out.DefaultLanguages
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.ConvertLossless != nil {
 		in, out := &in.ConvertLossless, &out.ConvertLossless
 		*out = new(AudioEncodeSpec)
@@ -622,6 +627,11 @@ func (in *SubtitleSpec) DeepCopyInto(out *SubtitleSpec) {
 	*out = *in
 	if in.KeepLanguages != nil {
 		in, out := &in.KeepLanguages, &out.KeepLanguages
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.DefaultLanguages != nil {
+		in, out := &in.DefaultLanguages, &out.DefaultLanguages
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}

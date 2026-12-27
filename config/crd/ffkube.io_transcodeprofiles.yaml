@@ -198,6 +198,16 @@ spec:
                       rule: '!has(self.surroundBitrate) || (!(self.codec in [''flac'',
                         ''pcm'']) && !(has(self.maxChannels) && self.maxChannels ==
                         2))'
+                  defaultLanguages:
+                    description: |-
+                      DefaultLanguages decides which track starts by itself: the first normal one, no
+                      commentary, in the first of these languages that the file has. All others lose
+                      the mark. Unset, or if the file has none of them, the marks stay as they are.
+                    items:
+                      type: string
+                    maxItems: 20
+                    minItems: 1
+                    type: array
                   keepLanguages:
                     description: |-
                       KeepLanguages lists the languages to keep. Empty keeps every track.
@@ -440,6 +450,15 @@ spec:
                 x-kubernetes-list-type: atomic
               subtitles:
                 properties:
+                  defaultLanguages:
+                    description: |-
+                      DefaultLanguages works as for audio. Subtitles that translate only signs or
+                      songs are never chosen, those for the hard of hearing only if there are no others.
+                    items:
+                      type: string
+                    maxItems: 20
+                    minItems: 1
+                    type: array
                   keepLanguages:
                     description: |-
                       KeepLanguages works as for audio, but if nothing matches, no

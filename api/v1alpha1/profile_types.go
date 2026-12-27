@@ -325,6 +325,11 @@ type SubtitleSpec struct {
 	// KeepLanguages works as for audio, but if nothing matches, no
 	// subtitles are kept.
 	KeepLanguages []string `json:"keepLanguages,omitempty"`
+	// DefaultLanguages works as for audio. Subtitles that translate only signs or
+	// songs are never chosen, those for the hard of hearing only if there are no others.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=20
+	DefaultLanguages []string `json:"defaultLanguages,omitempty"`
 	// WhenUnsupported applies to subtitles in a wanted language that the container
 	// cannot store, such as picture subtitles in mp4. Remove, the default, leaves
 	// them out with a warning. Fail refuses the file, which stays where it is.

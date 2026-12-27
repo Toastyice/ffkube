@@ -12,6 +12,8 @@ without the `v`, the version of the Helm chart.
   is. It goes ahead of waiting library files. See [One file, once](docs/usage.md#one-file-once)
 - New, off by default: an `FFmpegJob` can run ffmpeg with your own arguments, without access to the network and without
   write access to the share. See [Your own ffmpeg arguments](docs/usage.md#your-own-ffmpeg-arguments)
+- New: a profile chooses the audio and subtitle track that starts by itself, with `defaultLanguages`. See
+  [Default tracks](docs/profiles.md#default-tracks)
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`

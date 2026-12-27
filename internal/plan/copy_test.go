@@ -124,6 +124,12 @@ func TestNothingToDo(t *testing.T) {
 	cover := media.Stream{Type: "video", Codec: "mjpeg", Width: 600, Height: 900, Disposition: map[string]int{"attached_pic": 1}}
 	font := track("attachment", "ttf", "")
 	german := func(s *v1alpha1.TranscodeProfileSpec) { s.Audio.KeepLanguages = []string{"deu"} }
+	japanese := func(s *v1alpha1.TranscodeProfileSpec) { s.Audio.DefaultLanguages = []string{"jpn"} }
+	marked := func(lang string, def int) media.Stream {
+		s := track("audio", "aac", lang)
+		s.Disposition = map[string]int{"default": def}
+		return s
+	}
 	hevc := func(tag string) media.Stream {
 		v := video("hevc", 1920, 1080)
 		v.CodecTag = tag
@@ -142,6 +148,10 @@ func TestNothingToDo(t *testing.T) {
 		{"only German, and it is", "a.mkv", "mkv", "mkv", []media.Stream{h264, track("audio", "aac", "ger")}, german, true},
 		{"mp4", "a.mp4", "mp4", "mp4", []media.Stream{hevc("hvc1"), track("audio", "aac", "eng"), track("subtitle", "mov_text", "eng"), track("data", "bin_data", "")}, nil, true},
 		{"mp4 with Dolby Vision", "a.mp4", "mp4", "mp4", []media.Stream{hevc("dvh1")}, nil, true},
+		{"the right default", "a.mkv", "mkv", "mkv", []media.Stream{h264, marked("eng", 0), marked("jpn", 1)}, japanese, true},
+		{"the wrong default", "a.mkv", "mkv", "mkv", []media.Stream{h264, marked("eng", 1), marked("jpn", 0)}, japanese, false},
+		{"two defaults", "a.mkv", "mkv", "mkv", []media.Stream{h264, marked("eng", 1), marked("jpn", 1)}, japanese, false},
+		{"no track for the default", "a.mkv", "mkv", "mkv", []media.Stream{h264, marked("eng", 0), marked("ger", 0)}, japanese, true},
 		{"mov", "a.mov", "mov", "mov", []media.Stream{video("prores", 1920, 1080), track("audio", "pcm_s24le", "")}, nil, true},
 
 		{"mp4 to mkv", "a.mp4", "mp4", "mkv", []media.Stream{h264}, nil, false},

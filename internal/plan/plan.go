@@ -28,6 +28,7 @@ type Output struct {
 	ClearTag []string
 	Language string // expected in the result
 	Channels int    // expected in the result of converted audio; 0 means unknown
+	Default  *bool  // whether players start with this track; nil leaves the mark as it is
 }
 
 func (o Output) Copied() bool { return o.Encoder == "copy" }
@@ -294,6 +295,7 @@ func (p *Plan) addAudio(streams []media.Stream, spec v1alpha1.AudioSpec) error {
 		}
 		audio = append(audio, o)
 	}
+	first := len(p.Outputs)
 	missing := withoutStereo(audio)
 	for i, o := range audio {
 		p.Outputs = append(p.Outputs, o)
@@ -305,6 +307,7 @@ func (p *Plan) addAudio(streams []media.Stream, spec v1alpha1.AudioSpec) error {
 			p.Outputs = append(p.Outputs, extra)
 		}
 	}
+	setDefault(p.Outputs[first:], spec.DefaultLanguages, suitsAudio)
 	for _, s := range drop {
 		p.drop(s, "language not in the profile")
 	}
@@ -312,6 +315,7 @@ func (p *Plan) addAudio(streams []media.Stream, spec v1alpha1.AudioSpec) error {
 }
 
 func (p *Plan) addSubtitles(streams []media.Stream, spec v1alpha1.SubtitleSpec) error {
+	first := len(p.Outputs)
 	keep, drop := byLanguage(streams, spec.KeepLanguages)
 	for _, s := range keep {
 		switch {
@@ -334,6 +338,7 @@ func (p *Plan) addSubtitles(streams []media.Stream, spec v1alpha1.SubtitleSpec) 
 			p.Warning = append(p.Warning, fmt.Sprintf("%s was removed, because %s cannot store it", Describe(s), p.container.name))
 		}
 	}
+	setDefault(p.Outputs[first:], spec.DefaultLanguages, suitsSubtitles)
 	for _, s := range drop {
 		p.drop(s, "language not in the profile")
 	}
@@ -401,6 +406,11 @@ func (p *Plan) Args(input, output string) []string {
 		args = append(args, "-c:"+n, o.Encoder)
 		for _, a := range o.Args {
 			args = append(args, strings.ReplaceAll(a, "{n}", n))
+		}
+		if o.Default != nil && *o.Default {
+			args = append(args, "-disposition:"+n, "+default")
+		} else if o.Default != nil {
+			args = append(args, "-disposition:"+n, "-default")
 		}
 		for _, t := range o.ClearTag {
 			args = append(args, "-metadata:s:"+n, t+"=")

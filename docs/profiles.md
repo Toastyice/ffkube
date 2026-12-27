@@ -12,6 +12,7 @@ profile, with a comment for each. The other encoders have examples of their own:
   [ProRes](#prores), [FFV1](#ffv1), [Copy](#copy)
 - [Files that need no conversion](#files-that-need-no-conversion)
 - [Audio](#audio)
+- [Default tracks](#default-tracks)
 - [MKV or MP4](#mkv-or-mp4)
 - [HDR](#hdr)
 - [Interlaced video](#interlaced-video)
@@ -244,7 +245,7 @@ Use the block `copy` to change only the container, for example from MKV to MP4:
 The video stays exactly as it is. There is no loss of quality, and it needs little CPU and
 memory; most of the time goes into reading and writing the file. The rules for audio,
 subtitles and attachments work as with an encoder. A file that already has the right
-container, and from which the profile would not remove or convert anything, is moved to the
+container, and in which the profile would not remove, convert or [mark](#default-tracks) anything, is moved to the
 output unchanged.
 
 Do not use it to save space, because the video keeps its size. It also does not help a
@@ -358,6 +359,32 @@ To keep surround sound and also have a track for phones, browsers and headphones
 Each language that has only surround sound gets one stereo track more, named `Stereo`. The
 surround track stays the default. A commentary or audio description does not count as the
 stereo track of its language, and gets none itself; they are recognised by their flag or title.
+
+## Default tracks
+
+Players start with the track that is marked as the default, unless they have their own setting for
+languages. For Japanese audio with German subtitles, or English ones if there are no German:
+
+```yaml
+  audio:
+    defaultLanguages: [jpn]
+  subtitles:
+    defaultLanguages: [ger, eng]
+```
+
+The first language that the file has decides. Its first normal track gets the mark, all others of this kind lose it:
+
+- If the language has several normal tracks and one is already the default, that one stays.
+- Commentary and audio description are never chosen.
+- Subtitles only for signs, songs or foreign parts (*forced*) are not chosen either. Those for
+  the hard of hearing are, if there are no others. All of these are recognised by their flag or title, so a track
+  without either can be the wrong one.
+
+If the file has none of the languages, or without this option, the marks stay as they are. It does not remove a
+track; that is `keepLanguages`. With `copy`, a file that only has the wrong default is written anew. A file that a
+`skip` rule matches keeps its marks.
+
+The marks of the result are checked before the original moves.
 
 ## MKV or MP4
 

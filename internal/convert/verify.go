@@ -49,8 +49,8 @@ func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tra
 		if want.Channels > 0 && have.Channels != want.Channels {
 			return fail("%s has %d channels, expected %d", name, have.Channels, want.Channels)
 		}
-		if have.Language() != want.Language {
-			return fail("%s lost its language, now %s", name, have.Language())
+		if err := checkTrackLabels(want, have); err != nil {
+			return fail("%s %s", name, err)
 		}
 		before, after := src[want.Source.Index], got[have.Index]
 		if have.Type == "subtitle" {
@@ -85,6 +85,16 @@ func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tra
 				return fail("%d of %d video frames are missing", missing, expected)
 			}
 		}
+	}
+	return nil
+}
+
+func checkTrackLabels(want plan.Output, have media.Stream) error {
+	if have.Language() != want.Language {
+		return fmt.Errorf("lost its language, now %s", have.Language())
+	}
+	if isDefault := have.Disposition["default"] == 1; want.Default != nil && *want.Default != isDefault {
+		return fmt.Errorf("is the default track: %v, expected %v", isDefault, *want.Default)
 	}
 	return nil
 }

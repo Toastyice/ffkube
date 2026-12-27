@@ -6,6 +6,12 @@ type AudioSpec struct {
 	KeepLanguages []string `json:"keepLanguages,omitempty"`
 	// WhenNoMatch applies if no track has a listed language. Default KeepAll.
 	WhenNoMatch NoMatchPolicy `json:"whenNoMatch,omitempty"`
+	// DefaultLanguages decides which track starts by itself: the first normal one, no
+	// commentary, in the first of these languages that the file has. All others lose
+	// the mark. Unset, or if the file has none of them, the marks stay as they are.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=20
+	DefaultLanguages []string `json:"defaultLanguages,omitempty"`
 	// ConvertLossless re-encodes lossless tracks, such as TrueHD, DTS-HD MA, FLAC
 	// and PCM. Unset copies them.
 	ConvertLossless *AudioEncodeSpec `json:"convertLossless,omitempty"`
