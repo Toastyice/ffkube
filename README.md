@@ -34,6 +34,15 @@ series   hevc      0          Convert               412.6 GB (47%)   True    sca
 > folder and **deletes them from there after 7 days**, unless you set another time. Start
 > with copies, and keep a backup of everything you cannot replace.
 
+## How it works
+
+A `MediaLibrary` converts every new file in a folder. An `FFmpegJob` converts
+[one file, once](docs/usage.md#one-file-once). Both wait in the same queue:
+
+<img src="docs/scope.svg" width="760" alt="Libraries, FFmpegJobs with a profile and FFmpegJobs with free arguments share one queue. Results of a profile are verified, and only a library then moves the original to the trash. With free arguments, nothing is checked, the share is read-only and ffmpeg has no network.">
+
+[Design](docs/design.md) has the details.
+
 ## Quick start
 
 You need Kubernetes 1.34 or newer with amd64 or arm64 nodes that have 3 GiB of memory free, Helm, and

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 390" role="img" aria-labelledby="title" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5">
+  <title id="title">An FFmpegJob shares the queue but never touches an original</title>
+  <!-- The colours follow the system. The background is part of the picture, so it is readable on any page. -->
+  <style>
+    .page { fill: #ffffff; stroke: #d1d9e0; }
+    .box { fill: none; stroke: #8c959f; stroke-width: 1.25; }
+    .raw { fill: #ddf4ff; stroke: #0969da; stroke-width: 2; }
+    .line { fill: none; stroke: #8c959f; stroke-width: 1.25; }
+    .head { fill: #8c959f; }
+    text { fill: #59636e; }
+    .name { fill: #1f2328; font-size: 13px; font-weight: 600; }
+    .title { fill: #1f2328; font-size: 15px; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .page { fill: #0d1117; stroke: #3d444d; }
+      .raw { fill: #12253d; stroke: #4493f8; }
+      text { fill: #9198a1; }
+      .name, .title { fill: #f0f6fc; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path class="head" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <rect class="page" x="0.5" y="0.5" width="759" height="389" rx="8"/>
+  <text class="title" x="24" y="32">An FFmpegJob shares the queue but never touches an original</text>
+
+  <rect class="box" x="24" y="56" width="224" height="76" rx="8"/>
+  <text class="name" x="36" y="80">MediaLibrary</text>
+  <text x="36" y="98">Scans a folder and creates</text>
+  <text x="36" y="114">one Transcode per file</text>
+
+  <rect class="box" x="268" y="56" width="224" height="76" rx="8"/>
+  <text class="name" x="280" y="80">FFmpegJob with a profile</text>
+  <text x="280" y="98">Converts one file, once, from</text>
+  <text x="280" y="114">kubectl or a script</text>
+
+  <rect class="raw" x="512" y="56" width="224" height="76" rx="8"/>
+  <text class="name" x="524" y="80">FFmpegJob with arguments</text>
+  <text x="524" y="98">Free ffmpeg arguments,</text>
+  <text x="524" y="114">off by default</text>
+
+  <path class="line" d="M136 132V172" marker-end="url(#arrow)"/>
+  <path class="line" d="M380 132V172" marker-end="url(#arrow)"/>
+  <path class="line" d="M624 132V172" marker-end="url(#arrow)"/>
+
+  <rect class="box" x="24" y="174" width="712" height="58" rx="8"/>
+  <text class="name" x="380" y="198" text-anchor="middle">One shared queue</text>
+  <text x="380" y="216" text-anchor="middle">One conversion per node. FFmpegJobs go first, then libraries by priority</text>
+
+  <path class="line" d="M258 232V272" marker-end="url(#arrow)"/>
+  <path class="line" d="M624 232V272" marker-end="url(#arrow)"/>
+
+  <rect class="box" x="24" y="274" width="468" height="92" rx="8"/>
+  <text class="name" x="36" y="298">Profile job</text>
+  <text x="36" y="318">Inspect, plan, encode, verify, publish</text>
+  <text x="36" y="336">Knows what the result must look like. Only for a library does</text>
+  <text x="36" y="352">the original then move to the trash</text>
+
+  <rect class="raw" x="512" y="274" width="224" height="92" rx="8"/>
+  <text class="name" x="524" y="298">Raw job</text>
+  <text x="524" y="318">Run and publish, no check</text>
+  <text x="524" y="336">The share is read-only, and</text>
+  <text x="524" y="352">ffmpeg has no network</text>
+</svg>
