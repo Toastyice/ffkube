@@ -6,11 +6,17 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.3.0
+
+Not tested yet: several conversions per node in a real cluster. The automatic tests cover it with a real scheduler
+and simulated nodes.
+
+Profiles and libraries for 0.2.0 work without a change, and the CRDs are the same. Without a new setting, a node still
+runs one conversion at a time. Those that run during the upgrade are finished.
 
 - New, off by default: large nodes can run several conversions at the same time, with the label
   `ffkube.io/max-conversions` on a node or `conversion.perNode` for all. Each one needs its own memory. See
-  [Several conversions on one node](docs/install.md#several-conversions-on-one-node)
+  [Several conversions on one node](https://github.com/Toastyice/ffkube/blob/v0.3.0/docs/install.md#several-conversions-on-one-node)
 - Changed: a conversion reserves 2 GiB of memory by default instead of 3 GiB. The limit is still 8 GiB. For 4K, set
   more in the profile, or `conversion.memory: 3Gi` for the old value
 
