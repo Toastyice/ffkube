@@ -29,6 +29,11 @@ type Output struct {
 	Language string // expected in the result
 	Channels int    // expected in the result of converted audio; 0 means unknown
 	Default  *bool  // whether players start with this track; nil leaves the mark as it is
+
+	layout            string // that converted audio is mixed to; empty if it keeps its own
+	unmeasured        bool   // see level
+	leveled           bool
+	quietest, loudest float64 // allowed in the result, in LUFS
 }
 
 func (o Output) Copied() bool { return o.Encoder == "copy" }
@@ -317,12 +322,14 @@ func (p *Plan) addAudio(streams []media.Stream, spec v1alpha1.AudioSpec) error {
 	first := len(p.Outputs)
 	missing := withoutStereo(audio)
 	for i, o := range audio {
+		p.level(&o, spec.Loudness)
 		p.Outputs = append(p.Outputs, o)
 		if spec.AddStereo != nil && slices.Contains(missing, i) {
 			extra, err := stereoOf(o.Source, spec.AddStereo)
 			if err != nil {
 				return err
 			}
+			p.level(&extra, spec.Loudness)
 			p.Outputs = append(p.Outputs, extra)
 		}
 	}

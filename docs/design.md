@@ -264,6 +264,11 @@ names the new arrangement, which keeps every channel. It also limits the volume 
 channels are mixed. ffmpeg does that only for some codecs, and up to 2.4 times full
 volume came out of a loud 5.1 track.
 
+For `audio.loudness`, ffkube measures first, with the filter `ebur128`, and then sets one volume for the whole track.
+The filter `loudnorm` is not used, because it can change the volume during the film. Peaks stay 2 dB below the point of
+distortion, because the codecs add some: up to 1.6 dB in a test. ffmpeg's limiter delays the sound by 5 ms unless it gets
+`latency=1`.
+
 ### Arguments of a user
 
 ffkube does not search the arguments of an `FFmpegJob` for anything dangerous. ffmpeg has dozens of network protocols, and

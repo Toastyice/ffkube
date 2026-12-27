@@ -191,9 +191,7 @@ func encodeAudio(s media.Stream, rule *v1alpha1.AudioEncodeSpec) (Output, error)
 		layout = "5.1"
 	}
 	if layout != "" {
-		// Without the limit, ffmpeg adds up the channels at full volume for some
-		// codecs, and loud scenes are distorted.
-		args = append(args, "-filter:{n}", "aresample=out_chlayout="+layout+":rematrix_maxval=1")
+		args = append(args, "-filter:{n}", mixTo(layout))
 	}
 	if codec.perTrack > 0 { // flac and pcm have no bitrate
 		rate := rule.Bitrate
@@ -209,8 +207,19 @@ func encodeAudio(s media.Stream, rule *v1alpha1.AudioEncodeSpec) (Output, error)
 	}
 	return Output{
 		Source: s, Encoder: codec.encoder, Codec: result, Channels: channels,
-		Args: args, Reason: reason, ClearTag: staleTags(s),
+		Args: args, Reason: reason, ClearTag: staleTags(s), layout: layout,
 	}, nil
+}
+
+// mixTo returns the filter for another arrangement of speakers. Without the limit, ffmpeg
+// adds up the channels at full volume for some codecs, and loud scenes are distorted.
+func mixTo(layout string) string { return "aresample=out_chlayout=" + layout + ":rematrix_maxval=1" }
+
+func (o *Output) mix() string {
+	if o.layout == "" {
+		return ""
+	}
+	return mixTo(o.layout)
 }
 
 // opusLayout names the arrangement of speakers that a track gets. Opus knows only

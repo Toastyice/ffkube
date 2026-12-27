@@ -215,6 +215,31 @@ spec:
                     items:
                       type: string
                     type: array
+                  loudness:
+                    description: |-
+                      Loudness gives converted tracks the same loudness in every file. Tracks that are
+                      copied, or become flac or pcm, keep their volume.
+                    properties:
+                      peaks:
+                        description: |-
+                          Peaks decides about tracks whose loudest moments would be distorted. Keep, the
+                          default, makes such a track only as loud as is possible without that. Limit turns
+                          down these moments by up to 10 dB, so speech gets louder and explosions do not.
+                        enum:
+                        - Keep
+                        - Limit
+                        type: string
+                      target:
+                        description: |-
+                          Target is the average loudness in LUFS. -23 is usual for TV in Europe and -18 is
+                          good for phones; a higher number is louder.
+                        format: int32
+                        maximum: -14
+                        minimum: -31
+                        type: integer
+                    required:
+                    - target
+                    type: object
                   whenNoMatch:
                     description: WhenNoMatch applies if no track has a listed language.
                       Default KeepAll.
@@ -223,6 +248,12 @@ spec:
                     - Fail
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: loudness needs addStereo, or a conversion to aac, opus,
+                    ac3 or eac3; copied tracks, flac and pcm keep their volume
+                  rule: '!has(self.loudness) || has(self.addStereo) || (has(self.convertLossless)
+                    && !(self.convertLossless.codec in [''flac'', ''pcm''])) || (has(self.convertLossy)
+                    && self.convertLossy.codec != ''pcm'')'
               container:
                 description: |-
                   Container is the file format of the output. mkv stores nearly everything.

@@ -123,8 +123,8 @@ type TranscodeStatus struct {
 // one keeps only progressPercent.
 type TranscodeProgress struct {
 	ProgressPercent int32 `json:"progressPercent,omitempty"`
-	// Stage is Checking, Sampling, Encoding or Copying, Verifying, Comparing,
-	// Scoring or Publishing.
+	// Stage is Checking, Measuring, Sampling, Encoding or Copying, Verifying,
+	// Comparing, Scoring or Publishing.
 	Stage string `json:"stage,omitempty"`
 	// FPS is how many frames per second were encoded so far, on average.
 	FPS int32 `json:"fps,omitempty"`

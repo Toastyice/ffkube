@@ -12,6 +12,7 @@ profile, with a comment for each. The other encoders have examples of their own:
   [ProRes](#prores), [FFV1](#ffv1), [Copy](#copy)
 - [Files that need no conversion](#files-that-need-no-conversion)
 - [Audio](#audio)
+- [Loudness](#loudness)
 - [Default tracks](#default-tracks)
 - [MKV or MP4](#mkv-or-mp4)
 - [HDR](#hdr)
@@ -360,6 +361,37 @@ To keep surround sound and also have a track for phones, browsers and headphones
 Each language that has only surround sound gets one stereo track more, named `Stereo`. The
 surround track stays the default. A commentary or audio description does not count as the
 stereo track of its language, and gets none itself; they are recognised by their flag or title.
+
+## Loudness
+
+Films are often quiet with a few very loud moments, and one file is louder than the next. This brings converted tracks
+to the same loudness, for example a stereo track for phones:
+
+```yaml
+  audio:
+    addStereo: { codec: aac, bitrate: 160k }
+    loudness: { target: -18 }                   # LUFS; a higher number is louder
+```
+
+`-23` is usual for TV in Europe, and `-18` is louder, for phones and small speakers. ffkube measures each track from start to end,
+and then changes its volume once. Quiet and loud scenes stay as different as they were.
+
+Loud moments would be distorted if the volume went up too far. `peaks` decides about that:
+
+| `peaks` | What happens |
+|---|---|
+| `Keep` (default) | the track gets as loud as is possible without distortion; a warning says if that is less than `target` |
+| `Limit` | the loudest moments are turned down by up to 10 dB, so that speech gets louder and explosions do not |
+
+With `Limit`, a track with many loud moments still ends some LUFS below the target.
+
+- **Only tracks that are converted change**: by `addStereo`, or `convertLossless` and `convertLossy` to `aac`, `opus`, `ac3` or
+  `eac3`. Copied tracks keep their volume, also those that already have the codec of `convertLossy`. So do `flac`
+  and `pcm`.
+- It reads the whole file once more before the conversion, which takes a while from a slow share.
+- The loudness of the result is measured, too. If it is wrong, the original stays.
+- If the loudness cannot be measured, the file is converted without a change of the volume, with a warning.
+- Report mode does not measure anything.
 
 ## Default tracks
 

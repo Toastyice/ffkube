@@ -1,5 +1,6 @@
 package v1alpha1
 
+// +kubebuilder:validation:XValidation:rule="!has(self.loudness) || has(self.addStereo) || (has(self.convertLossless) && !(self.convertLossless.codec in ['flac', 'pcm'])) || (has(self.convertLossy) && self.convertLossy.codec != 'pcm')",message="loudness needs addStereo, or a conversion to aac, opus, ac3 or eac3; copied tracks, flac and pcm keep their volume"
 type AudioSpec struct {
 	// KeepLanguages lists the languages to keep. Empty keeps every track.
 	// "und" means tracks without a language tag.
@@ -22,7 +23,32 @@ type AudioSpec struct {
 	// play it. Each language gets at most one, and none if it has a stereo track
 	// already. Commentary does not count. The surround track stays the default.
 	AddStereo *AudioStereoSpec `json:"addStereo,omitempty"`
+	// Loudness gives converted tracks the same loudness in every file. Tracks that are
+	// copied, or become flac or pcm, keep their volume.
+	Loudness *AudioLoudnessSpec `json:"loudness,omitempty"`
 }
+
+// AudioLoudnessSpec changes the volume of a whole track once, so quiet and loud scenes
+// stay as different as they were.
+type AudioLoudnessSpec struct {
+	// Target is the average loudness in LUFS. -23 is usual for TV in Europe and -18 is
+	// good for phones; a higher number is louder.
+	// +kubebuilder:validation:Minimum=-31
+	// +kubebuilder:validation:Maximum=-14
+	Target int32 `json:"target"`
+	// Peaks decides about tracks whose loudest moments would be distorted. Keep, the
+	// default, makes such a track only as loud as is possible without that. Limit turns
+	// down these moments by up to 10 dB, so speech gets louder and explosions do not.
+	Peaks PeaksPolicy `json:"peaks,omitempty"`
+}
+
+// +kubebuilder:validation:Enum=Keep;Limit
+type PeaksPolicy string
+
+const (
+	PeaksKeep  PeaksPolicy = "Keep"
+	PeaksLimit PeaksPolicy = "Limit"
+)
 
 type AudioStereoSpec struct {
 	// Codec: aac plays almost everywhere, opus sounds better for its size.

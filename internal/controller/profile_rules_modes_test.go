@@ -141,6 +141,7 @@ func TestModeRulesAgree(t *testing.T) {
 		{"aac in mp4", "mp4", x265, "audio: {convertLossless: {codec: aac, bitrate: 128k}, convertLossy: {from: [dts], codec: aac, bitrate: 128k}}", true},
 		{"pcm with a bitrate", "mkv", x265, "audio: {convertLossless: {codec: pcm, bitrate: 128k}}", false},
 		{"pcm with a surround bitrate", "mkv", x265, "audio: {convertLossless: {codec: pcm, surroundBitrate: 128k}}", false},
+		{"loudness of lossy audio as pcm", "mov", x265, "audio: {convertLossy: {from: [aac], codec: pcm}, loudness: {target: -18}}", false},
 		{"added stereo as pcm", "mkv", x265, "audio: {addStereo: {codec: pcm, bitrate: 160k}}", false},
 		{"the name of a kind of pcm", "mkv", x265, "audio: {convertLossless: {codec: pcm_s16le}}", false},
 	} {

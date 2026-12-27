@@ -99,8 +99,9 @@ type Progress struct {
 }
 
 const (
-	StageChecking   = "Checking" // reads the whole source
-	StageSampling   = "Sampling" // tries crf values, only with targetVMAF
+	StageChecking   = "Checking"  // reads the whole source
+	StageSampling   = "Sampling"  // tries crf values, only with targetVMAF
+	StageMeasuring  = "Measuring" // the loudness, only if the profile asks for it
 	StageEncoding   = "Encoding"
 	StageCopying    = "Copying" // instead of Encoding, if the video stays as it is
 	StageVerifying  = "Verifying"

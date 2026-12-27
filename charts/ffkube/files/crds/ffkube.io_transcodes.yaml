@@ -214,8 +214,8 @@ spec:
                 type: string
               stage:
                 description: |-
-                  Stage is Checking, Sampling, Encoding or Copying, Verifying, Comparing,
-                  Scoring or Publishing.
+                  Stage is Checking, Measuring, Sampling, Encoding or Copying, Verifying,
+                  Comparing, Scoring or Publishing.
                 type: string
               startTime:
                 description: |-

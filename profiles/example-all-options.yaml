@@ -91,6 +91,9 @@ spec:
     addStereo:                    # one more track for each language that has only surround
       codec: aac                  # aac, opus, ac3, eac3
       bitrate: 160k
+    loudness:                     # the same loudness in every file; not for copied tracks, flac and pcm
+      target: -18                 # LUFS, from -31 (quiet) to -14 (loud); -23 is usual for TV
+      peaks: Keep                 # Limit turns down very loud moments, so the rest can be louder
 
   subtitles:
     keepLanguages: [eng, und]     # if no track matches, none is kept; default: all

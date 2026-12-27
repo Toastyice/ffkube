@@ -24,6 +24,9 @@ func validateAudio(a *v1alpha1.AudioSpec, bad func(string, ...any)) {
 			bad(field + ".bitrate: must look like 160k")
 		}
 	}
+	if a.Loudness != nil {
+		validateLoudness(a, bad)
+	}
 	if l := a.ConvertLossy; l != nil {
 		const field = "spec.audio.convertLossy"
 		validateAudioEncode(field, &l.AudioEncodeSpec, bad)
@@ -38,6 +41,20 @@ func validateAudio(a *v1alpha1.AudioSpec, bad func(string, ...any)) {
 				bad(field+".from: unknown lossy codec %q", c)
 			}
 		}
+	}
+}
+
+func validateLoudness(a *v1alpha1.AudioSpec, bad func(string, ...any)) {
+	const field = "spec.audio.loudness"
+	if l := a.Loudness; l.Target < -31 || l.Target > -14 {
+		bad(field + ".target: must be from -31 to -14")
+	}
+	if p := a.Loudness.Peaks; p != "" && p != v1alpha1.PeaksKeep && p != v1alpha1.PeaksLimit {
+		bad(field + ".peaks: must be Keep or Limit")
+	}
+	changes := func(e *v1alpha1.AudioEncodeSpec) bool { return e != nil && e.Codec != "flac" && e.Codec != "pcm" }
+	if a.AddStereo == nil && !changes(a.ConvertLossless) && !changes(lossyRule(a)) {
+		bad(field + ": needs addStereo, or a conversion to aac, opus, ac3 or eac3")
 	}
 }
 

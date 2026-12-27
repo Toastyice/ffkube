@@ -263,6 +263,11 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !pl.Move {
+		if pl, err = c.applyLoudness(ctx, info, pl, &req.Profile.Spec); err != nil {
+			return nil, err
+		}
+	}
 	st := &state{
 		Source: req.Source, SourceBytes: before.Size(), SourceModTime: before.ModTime(),
 		Output: OutputName(req.Source, pl), KeepOriginal: req.KeepOriginal,
@@ -466,6 +471,9 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 		st.AverageFPS = float64(st.Frames) / encoding.Seconds()
 	}
 	if err := checkOutput(pl, src, outInfo, outTracks, spec.Verify.MaxDurationDrift.Duration); err != nil {
+		return nil, err
+	}
+	if err := c.checkLoudness(ctx, pl, out); err != nil {
 		return nil, err
 	}
 	if video.Copied() {

@@ -42,9 +42,12 @@ type Stream struct {
 	Primaries     string            `json:"color_primaries"`
 	Matrix        string            `json:"color_space"`
 	Range         string            `json:"color_range"`
-	CodecTag      string            `json:"codec_tag_string"`
-	SideData      []SideData        `json:"side_data_list"`
-	FieldOrder    string            `json:"field_order"`
+	// Loudness is only there after it was measured, by the arrangement of speakers that
+	// the track was mixed to; empty is its own.
+	Loudness   map[string]Loudness `json:"-"`
+	CodecTag   string              `json:"codec_tag_string"`
+	SideData   []SideData          `json:"side_data_list"`
+	FieldOrder string              `json:"field_order"`
 	// PixelShape is the width of a pixel by its height, such as "16:15" on a DVD.
 	PixelShape string `json:"sample_aspect_ratio"`
 	// Fields is only set after CountFields.

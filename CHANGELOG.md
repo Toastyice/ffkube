@@ -18,6 +18,8 @@ without the `v`, the version of the Helm chart.
   nothing else is lost. See [Black bars](docs/profiles.md#black-bars)
 - New, off by default: `hdr: ToneMap` in a profile turns HDR10, HDR10+ and HLG into normal videos, for screens without
   HDR. See [HDR to SDR](docs/profiles.md#hdr-to-sdr)
+- New, off by default: `audio.loudness` in a profile brings converted tracks to the same loudness in every file. See
+  [Loudness](docs/profiles.md#loudness)
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`

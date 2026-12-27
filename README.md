@@ -19,8 +19,8 @@ the container.
 - **Shows first, converts later:** report mode lists what would happen and changes nothing
 - **Kubernetes only:** profiles and libraries are YAML that is checked when you apply it, and
   the queue is `kubectl get transcodes`; no database, no web interface
-- **More than video:** audio to Opus, AAC, AC-3 or FLAC, an additional stereo track, choice of
-  languages and default tracks, HDR10, HDR to SDR, interlaced video, black bars, MKV, MP4 or MOV
+- **More than video:** audio to Opus, AAC, AC-3 or FLAC, an additional stereo track, the same
+  loudness in every file, choice of languages and default tracks, HDR10, HDR to SDR, interlaced video, black bars, MKV, MP4 or MOV
 - **Visible results:** space saved per library, metrics and a Grafana dashboard
 
 ```
