@@ -65,6 +65,8 @@ kubectl delete ffmpegjob NAME                       # stop it
 - Start it when the file is complete. Unlike a library, it does not wait until a file stops changing.
 - It stays after a success until you delete it. If it is in Git, it does not run again.
 - To change anything but `suspend` and `resources`, delete it and create it again.
+- **Everyone who may create an `FFmpegJob` can convert or copy any video or music file on the media shares**, also from
+  folders without a library, to a folder of their choice. So give this right only to people who may see all of them.
 - Finished files wait in `.ffkube-staging` at the top of the share. If `outputPath` is on another
   filesystem, set `stagingPath` to a folder there.
 - The [metrics, dashboard and alert](#statistics-and-metrics) count it apart from the libraries.
@@ -106,11 +108,11 @@ What the arguments cannot do, whatever they are:
 | | Because |
 |---|---|
 | reach the internet or your network | ffmpeg may not open any socket. The converter gives up this right before it starts ffmpeg, and stops if it cannot. The chart also adds a NetworkPolicy, which only some cluster networks enforce |
-| change or delete a file on the share | ffmpeg sees the share read-only. A second container without ffmpeg publishes the result |
+| change or delete a file on the share | ffmpeg sees the share read-only. A second container, which gets none of the arguments and never starts ffmpeg, publishes the result |
 | use Kubernetes | the pod has no credentials |
 | fill the node | `scratch`, the memory limit and the deadline end it |
 
-They **can read every file on the share**, also through a playlist that names other files, and copy it to the output. So
+They **can read every file on the share**, not only videos and music, also through a playlist that names other files, and copy it to the output. So
 allow `args` only if everyone who may create an `FFmpegJob` may see the whole share.
 
 ## See what would happen first

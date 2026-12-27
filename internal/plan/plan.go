@@ -166,7 +166,7 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown container %q", ErrUnsupported, spec.Container)
 	}
-	area, _ := pictureOf(video, &spec.Video)
+	area, _ := pictureOf(video, &spec.Video, fields.warning != "")
 	result, _ := resultSize(area.Width, area.Height, int(spec.Video.MaxWidth))
 	fps := frameRate(video)
 	if fields.interlaced {
@@ -245,7 +245,7 @@ func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, 
 		return
 	}
 	maxWidth := int(spec.MaxWidth)
-	p.picture, p.Cropped = pictureOf(s, spec)
+	p.picture, p.Cropped = pictureOf(s, spec, fields.warning != "")
 	width, height := p.picture.Width, p.picture.Height
 	args, reason := enc.args, enc.reason
 	result, scaled := resultSize(width, height, maxWidth)

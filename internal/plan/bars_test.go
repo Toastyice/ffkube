@@ -68,6 +68,34 @@ func TestBlackBars(t *testing.T) {
 	}
 }
 
+// The two half-pictures must keep their own colours, which repeat every four lines.
+func TestBlackBarsOfInterlaced(t *testing.T) {
+	picture := media.Area{X: 0, Y: 70, Width: 720, Height: 436}
+	for name, tc := range map[string]struct {
+		order    string
+		handling v1alpha1.InterlacedPolicy
+		fields   media.Fields
+		want     string
+	}{
+		"stays interlaced":  {"tt", v1alpha1.InterlacedIgnore, media.Fields{}, "crop=720:438:0:68"},
+		"partly interlaced": {"progressive", v1alpha1.InterlacedDeinterlace, media.Fields{TopFirst: 30, Progressive: 70}, "crop=720:438:0:68,setfield=prog"},
+		"progressive":       {"progressive", v1alpha1.InterlacedIgnore, media.Fields{}, "crop=720:436:0:70"},
+		"only marked":       {"tt", v1alpha1.InterlacedDeinterlace, media.Fields{Progressive: 100}, "crop=720:436:0:70,setfield=prog"},
+	} {
+		v := video("mpeg2video", 720, 576)
+		v.Picture, v.FieldOrder, v.Fields = picture, tc.order, tc.fields
+		spec := cropping(t)
+		spec.Video.Interlaced = tc.handling
+		p, err := Build(file(900*mib, v), spec, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := arg(p, "-vf"); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 func TestBlackBarsWarnAboutSubtitles(t *testing.T) {
 	v := video("h264", 1920, 1080)
 	for cropped, area := range map[bool]media.Area{true: {X: 0, Y: 140, Width: 1920, Height: 800}, false: {X: 0, Y: 0, Width: 1920, Height: 1080}} {

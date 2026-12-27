@@ -230,6 +230,12 @@ func TestMusicFailures(t *testing.T) {
 			must(err)
 			e.write(e.src(), data[:len(data)/2])
 		}, ErrBadInput, "but the content ends at"},
+		{"cut off WAV", func(e *env) {
+			must(ffmpeg("-f", "lavfi", "-i", "sine=d=6", "-f", "wav", e.src()))
+			data, err := os.ReadFile(e.src())
+			must(err)
+			e.write(e.src(), data[:len(data)/2])
+		}, ErrBadInput, "the header says 6s, but the content ends at 3s"},
 		{"no sound", func(e *env) {
 			must(ffmpeg("-f", "lavfi", "-i", "anullsrc", "-t", "0", "-f", "wav", e.src()))
 		}, ErrBadInput, "the audio is empty"},

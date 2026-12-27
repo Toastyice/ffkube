@@ -201,6 +201,10 @@ func (p Prober) Probe(ctx context.Context, path string) (*Info, error) {
 	info.Size, _ = strconv.ParseInt(raw.Format.Size, 10, 64)
 	if !strings.Contains(messages, guessedDuration) {
 		info.Duration, _ = seconds(raw.Format.Duration)
+	} else if raw.Format.Name == "wav" {
+		if info.Duration, err = promisedByFile(path); err != nil {
+			return nil, err
+		}
 	}
 	if info.Container, err = containerOf(path, raw.Format.Name, raw.Format.Tags["major_brand"], info.OfType("audio")); err != nil {
 		return nil, err

@@ -25,7 +25,7 @@ func NeedsBars(info *media.Info, video media.Stream, spec *v1alpha1.TranscodePro
 
 // pictureOf returns the part of the video that stays, with even numbers. It is all of it
 // if there are no bars.
-func pictureOf(s media.Stream, spec *v1alpha1.VideoSpec) (area media.Area, cropped bool) {
+func pictureOf(s media.Stream, spec *v1alpha1.VideoSpec, maybeInterlaced bool) (area media.Area, cropped bool) {
 	width, height := s.ShownSize()
 	all := media.Area{Width: width, Height: height}
 	if spec.BlackBars != v1alpha1.BlackBarsCrop || s.Picture == (media.Area{}) {
@@ -33,6 +33,11 @@ func pictureOf(s media.Stream, spec *v1alpha1.VideoSpec) (area media.Area, cropp
 	}
 	x, w := cropAxis(s.Picture.X, s.Picture.Width, width)
 	y, h := cropAxis(s.Picture.Y, s.Picture.Height, height)
+	if below := y % 4; maybeInterlaced && below != 0 {
+		// Two lines share their colour, and every second line belongs to the other
+		// half-picture. Starting in the middle of four lines would swap the colours of both.
+		y, h = y-below, h+below
+	}
 	if w < width/3 || h < height/3 {
 		return all, false // more likely a video with little to see than one with bars
 	}

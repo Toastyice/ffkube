@@ -301,8 +301,7 @@ func (j *job) finish(st *state) error {
 	// hardly in the moment between writing the number down and publishing.
 	existing, err := os.Lstat(out)
 	linked := err == nil && os.SameFile(staged, existing)
-	links := uint64(staged.Sys().(*syscall.Stat_t).Nlink) //nolint:unconvert // uint32 on arm64
-	taken := st.Links > 0 && links > st.Links
+	taken := st.Links > 0 && links(staged) > st.Links
 	if !linked && !taken {
 		// Check before touching the original.
 		if err := mustNotExist(out); err != nil {
@@ -326,7 +325,7 @@ func (j *job) finish(st *state) error {
 		if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
 			return err
 		}
-		st.Links = links
+		st.Links = links(staged)
 		if err := j.save(st); err != nil {
 			return err
 		}
@@ -343,6 +342,11 @@ func (j *job) finish(st *state) error {
 		return err
 	}
 	return j.cleanUp(st)
+}
+
+// links is how many names a file has.
+func links(fi fs.FileInfo) uint64 {
+	return uint64(fi.Sys().(*syscall.Stat_t).Nlink) //nolint:unconvert // uint32 on arm64
 }
 
 // cleanUp leaves only the state. The pod can still be stopped before Kubernetes

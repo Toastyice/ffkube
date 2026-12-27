@@ -298,8 +298,8 @@ either, because the arguments can set it again. So the limits are outside of ffm
   architectures. If the filter cannot be installed, ffmpeg does not start. The progress still works, because its socket
   is opened before. Kubernetes cannot do this with a setting that works everywhere: a NetworkPolicy has no
   effect in clusters whose network does not support it, and a seccomp profile must be a file on each node.
-- ffmpeg runs in an init container that mounts the share read-only. Then a container without ffmpeg copies the files to
-  staging and publishes them. It follows no links, or ffmpeg could make it read something else.
+- ffmpeg runs in an init container that mounts the share read-only. Then a second container, which never starts ffmpeg,
+  copies the files to staging and publishes them. It follows no links, or ffmpeg could make it read something else.
 - ffmpeg reports the size of its first file only, and nothing for pictures. So the converter measures the folder every
   second, to stop before Kubernetes removes the pod and starts again.
 

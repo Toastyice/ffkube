@@ -178,13 +178,26 @@ func TestPublishGoesOn(t *testing.T) {
 	}{
 		"while copying":     {func(e *commandEnv, j *job, _ *commandState) { must(os.Remove(j.stateFile())) }, []string{"a.mkv", "b.mkv"}, nil},
 		"before publishing": {func(*commandEnv, *job, *commandState) {}, []string{"a.mkv", "b.mkv"}, nil},
+		"a backup tool added a name": {func(e *commandEnv, j *job, _ *commandState) {
+			must(os.Link(j.stagedFile("a.mkv"), filepath.Join(e.cmd.Staging, "backup")))
+		}, []string{"a.mkv", "b.mkv"}, nil},
+		"a backup tool added a name, and stopped before the first": {func(e *commandEnv, j *job, st *commandState) {
+			must(os.Link(j.stagedFile("a.mkv"), filepath.Join(e.cmd.Staging, "backup")))
+			st.Publishing, st.Files[0].Links, st.Files[1].Links = true, 2, 1
+			must(j.save(st))
+		}, []string{"a.mkv", "b.mkv"}, nil},
 		"after the first": {func(e *commandEnv, j *job, st *commandState) {
-			st.Publishing = true
+			st.Publishing, st.Files[0].Links, st.Files[1].Links = true, 1, 1
+			must(j.save(st))
+			must(os.Link(j.stagedFile("a.mkv"), filepath.Join(e.cmd.Output, "a.mkv")))
+		}, []string{"a.mkv", "b.mkv"}, nil},
+		"after the first, and a backup tool removed its name": {func(e *commandEnv, j *job, st *commandState) {
+			st.Publishing, st.Files[0].Links, st.Files[1].Links = true, 2, 1
 			must(j.save(st))
 			must(os.Link(j.stagedFile("a.mkv"), filepath.Join(e.cmd.Output, "a.mkv")))
 		}, []string{"a.mkv", "b.mkv"}, nil},
 		"after the first, which was moved": {func(e *commandEnv, j *job, st *commandState) {
-			st.Publishing = true
+			st.Publishing, st.Files[0].Links, st.Files[1].Links = true, 1, 1
 			must(j.save(st))
 			must(os.Link(j.stagedFile("a.mkv"), filepath.Join(e.cmd.Output, "moved.mkv")))
 		}, []string{"b.mkv", "moved.mkv"}, nil},

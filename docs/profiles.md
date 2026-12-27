@@ -432,7 +432,9 @@ little quality. A file that already is what the profile makes is moved unchanged
 - `song.flac` and `song.mp3` in one folder have the same result, `song.opus`. The second one fails and stays where it is.
 - `loudness` brings every song to the same loudness, also quiet songs on an album. ReplayGain tags are removed then.
   Without `loudness`, they are kept.
-- Raw AAC, Ogg and MP3 files without a header do not say how long they are. ffkube cannot notice if such a file was cut off.
+- Some files do not say how long they are: raw AAC, Ogg, WMA, W64, CAF, MP3 without a header, and WAV that a program wrote
+  to a pipe. ffkube cannot notice if such a file was cut off. If they are copied slowly to the share, set
+  [`minAge`](usage.md#which-files-are-picked-up) in the library.
 - **Every file gets a Job of its own**, one per node at a time. The conversion of a song takes seconds, and starting the
   Job often as long. Thousands of songs therefore take many hours, so give such a library a low `priority`.
 
@@ -569,7 +571,7 @@ file again with more of the picture, and says so in a warning. Nothing that is c
 such a file can take twice as long. Report mode cannot know that yet, so it shows the smaller size.
 
 - If in doubt, a bar stays. That includes bars that are dark grey, very noisy, or thinner than 16 pixels on both sides together,
-  and videos where less than a third of the width or height would be left. One or two black lines can stay at an edge.
+  and videos where less than a third of the width or height would be left. A few black lines can stay at an edge.
 - At the edges, a blur of up to 4 pixels does not count as picture, because compression makes one.
 - The width in `crf` rules is that of the original with its bars, `maxWidth` counts for the result.
 - **Try it with your player if you use picture subtitles** (Blu-ray, DVD) or styled ones (ASS). They were made for the

@@ -61,6 +61,8 @@ type commandState struct {
 type stagedFile struct {
 	Name  string `json:"name"`
 	Bytes int64  `json:"bytes"`
+	// Links is how many names the file had before publishing. Backup tools may add some.
+	Links uint64 `json:"links,omitempty"`
 }
 
 // Run starts ffmpeg, unless an earlier attempt has already got to the end of it.
@@ -270,7 +272,7 @@ func (c *Command) results() ([]stagedFile, error) {
 		case fi.Size() == 0:
 			return fmt.Errorf("%w: %s is empty", ErrCommand, name)
 		}
-		out = append(out, stagedFile{name, fi.Size()})
+		out = append(out, stagedFile{Name: name, Bytes: fi.Size()})
 		return nil
 	})
 	if err == nil && len(out) == 0 {
@@ -330,9 +332,17 @@ func (j *job) namesFree(st *commandState) error {
 
 // publishCommand gives each staged file a second name, like job.finish.
 func (j *job) publishCommand(st *commandState) error {
-	if !st.Publishing {
+	resumed := st.Publishing
+	if !resumed {
 		if err := j.namesFree(st); err != nil { // all or none
 			return err
+		}
+		for i, f := range st.Files {
+			staged, err := os.Lstat(j.stagedFile(f.Name))
+			if err != nil {
+				return fmt.Errorf("a finished file is missing from staging: %w", err)
+			}
+			st.Files[i].Links = links(staged)
 		}
 		st.Publishing = true
 		if err := j.save(st); err != nil {
@@ -347,12 +357,16 @@ func (j *job) publishCommand(st *commandState) error {
 		if err != nil {
 			return fmt.Errorf("a finished file is missing from staging: %w", err)
 		}
-		// It already has a second name, so an earlier attempt published it. It may have
-		// been moved since then.
-		if staged.Sys().(*syscall.Stat_t).Nlink > 1 {
+		out := filepath.Join(j.folders.Output, f.Name)
+		existing, err := os.Lstat(out)
+		if err == nil && os.SameFile(staged, existing) {
+			continue // an earlier attempt published it
+		}
+		// With one more name than before, it was published and then moved. In the attempt
+		// that wrote the number down, only another program can have added a name.
+		if resumed && links(staged) > f.Links {
 			continue
 		}
-		out := filepath.Join(j.folders.Output, f.Name)
 		if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
 			return err
 		}
