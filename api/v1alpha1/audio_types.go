@@ -1,6 +1,6 @@
 package v1alpha1
 
-// +kubebuilder:validation:XValidation:rule="!has(self.loudness) || has(self.addStereo) || (has(self.convertLossless) && !(self.convertLossless.codec in ['flac', 'pcm'])) || (has(self.convertLossy) && self.convertLossy.codec != 'pcm')",message="loudness needs addStereo, or a conversion to aac, opus, ac3 or eac3; copied tracks, flac and pcm keep their volume"
+// +kubebuilder:validation:XValidation:rule="!has(self.loudness) || has(self.addStereo) || (has(self.convertLossless) && !(self.convertLossless.codec in ['flac', 'pcm'])) || (has(self.convertLossy) && self.convertLossy.codec != 'pcm')",message="loudness needs addStereo, or a conversion to aac, opus, mp3, ac3 or eac3; copied tracks, flac and pcm keep their volume"
 type AudioSpec struct {
 	// KeepLanguages lists the languages to keep. Empty keeps every track.
 	// "und" means tracks without a language tag.
@@ -62,12 +62,12 @@ type AudioStereoSpec struct {
 // AudioEncodeSpec says what a track becomes. A track that already has this codec
 // and not too many channels is copied.
 // +kubebuilder:validation:XValidation:rule="(self.codec in ['flac', 'pcm']) != has(self.bitrate)",message="bitrate is required, except for flac and pcm, which have none"
-// +kubebuilder:validation:XValidation:rule="!has(self.surroundBitrate) || (!(self.codec in ['flac', 'pcm']) && !(has(self.maxChannels) && self.maxChannels == 2))",message="surroundBitrate has no effect with flac, pcm or maxChannels 2"
+// +kubebuilder:validation:XValidation:rule="!has(self.surroundBitrate) || (!(self.codec in ['flac', 'pcm', 'mp3']) && !(has(self.maxChannels) && self.maxChannels == 2))",message="surroundBitrate has no effect with flac, pcm, mp3 or maxChannels 2"
 type AudioEncodeSpec struct {
 	// Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
 	// eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless. pcm is not compressed at
-	// all, for editing programs, and needs container mov or mkv.
-	// +kubebuilder:validation:Enum=aac;opus;ac3;eac3;flac;pcm
+	// all, for editing programs, and needs container mov or mkv. mp3 is for old devices, and always stereo or mono.
+	// +kubebuilder:validation:Enum=aac;opus;ac3;eac3;flac;pcm;mp3
 	Codec string `json:"codec"`
 	// Bitrate is for the whole track, such as 128k. More than the codec allows is
 	// lowered to its limit.

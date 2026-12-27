@@ -129,7 +129,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		}
 		// A file that needs a larger node than those that are free does not
 		// hold up the others. One that fits nowhere never starts.
-		node := smallest(free, r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests)
+		node := smallest(free, r.Options.defaultsFor(&prof.Spec).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests)
 		if node == nil {
 			continue
 		}

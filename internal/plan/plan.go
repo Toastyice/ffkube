@@ -54,10 +54,15 @@ type Plan struct {
 	Denoised     bool
 	ToneMapped   bool // from HDR to normal colours
 	Deinterlaced bool
-	Progressive  bool    // the result must not be marked as interlaced
-	PixelFormat  string  // expected in the result; empty if it is not checked
-	Unchanged    bool    // every pixel must be the same as in the source
-	Lossless     bool    // and that must be proven, see SourceHashArgs
+	Progressive  bool   // the result must not be marked as interlaced
+	PixelFormat  string // expected in the result; empty if it is not checked
+	Unchanged    bool   // every pixel must be the same as in the source
+	Lossless     bool   // and that must be proven, see SourceHashArgs
+	AudioOnly    bool   // the first output is the audio, and any others are covers
+	tags         []string
+	clearTags    []string
+	tagsInTrack  bool
+	tagFile      string  // see WithTagFile
 	frames       float64 // of the result, for each one of the source
 	picture      media.Area
 	filter       string // changes the picture; empty if it stays
@@ -73,7 +78,7 @@ func (p *Plan) Frames(source int64) int64 { return int64(math.Round(float64(sour
 // Extension of the result, with a dot. Empty if the file is moved unchanged.
 func (p *Plan) Extension() string { return p.container.extension }
 
-// Video is always the first output.
+// Video is always the first output, except with AudioOnly.
 func (p *Plan) Video() Output { return p.Outputs[0] }
 
 type Options struct {
@@ -89,7 +94,11 @@ func MainVideo(info *media.Info) (media.Stream, error) {
 		videos = slices.DeleteFunc(videos, picture)
 	}
 	if len(videos) != 1 {
-		return media.Stream{}, fmt.Errorf("%w: found %d video streams, need exactly 1", ErrUnsupported, len(videos))
+		hint := ""
+		if len(videos) == 0 && len(info.OfType("audio")) > 0 {
+			hint = "; for files with only audio, use container opus, m4a, mp3 or flac"
+		}
+		return media.Stream{}, fmt.Errorf("%w: found %d video streams, need exactly 1%s", ErrUnsupported, len(videos), hint)
 	}
 	return videos[0], nil
 }
@@ -102,6 +111,9 @@ func ChecksPictures(spec *v1alpha1.VideoSpec) bool {
 
 // Build applies the profile to a probed file.
 func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (*Plan, error) {
+	if spec.Container.AudioOnly() {
+		return buildAudio(info, spec)
+	}
 	video, err := MainVideo(info)
 	if err != nil {
 		return nil, err
@@ -427,6 +439,9 @@ func (p *Plan) Args(input, output string) []string {
 		"-protocol_whitelist", "file"} // a crafted file must not open network addresses
 	args = append(args, p.inputArgs...)
 	args = append(args, "-i", "file:"+input)
+	if p.AudioOnly {
+		return p.audioArgs(args, output)
+	}
 	for _, o := range p.Outputs {
 		args = append(args, "-map", "0:"+strconv.Itoa(o.Source.Index))
 	}

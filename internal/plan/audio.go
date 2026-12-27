@@ -24,6 +24,7 @@ var audioCodecs = map[string]audioCodec{
 	"ac3":  {encoder: "ac3", maxChannels: 6, perChannel: 640, perTrack: 640},
 	"eac3": {encoder: "eac3", maxChannels: 6, perChannel: 6144, perTrack: 6144},
 	"flac": {encoder: "flac", maxChannels: 8},
+	"mp3":  {encoder: "libmp3lame", maxChannels: 2, perChannel: 320, perTrack: 320},
 	"pcm":  {maxChannels: 64}, // the encoder depends on the track, see pcmFor
 }
 
@@ -60,12 +61,12 @@ func (p *Plan) audioTrack(s media.Stream, spec v1alpha1.AudioSpec) (Output, erro
 	}
 	if !p.container.stores(s) {
 		// Unlike with subtitles, a missing track would make the file useless.
-		hint := "set audio.convertLossy or use container: mkv"
+		hint := "set audio.convertLossy"
 		if Lossless(s) {
-			hint = "set audio.convertLossless or use container: mkv"
+			hint = "set audio.convertLossless"
 		}
-		if p.container.audio == nil {
-			hint = "set audio.convertLossless" // it is MKV already
+		if p.container.audio != nil && !p.container.audioOnly { // else MKV does not help
+			hint += " or use container: mkv"
 		}
 		return Output{}, fmt.Errorf("%w: %s cannot store %s; %s", ErrUnsupported, p.container.name, Describe(s), hint)
 	}
@@ -76,6 +77,9 @@ func (p *Plan) audioTrack(s media.Stream, spec v1alpha1.AudioSpec) (Output, erro
 // them off, and the original goes to the trash.
 func (p *Plan) tooExactForFLAC(s media.Stream) (Output, error) {
 	const why = "its samples have more than 24 bits, and flac would cut them off"
+	if p.container.audioOnly {
+		return Output{}, fmt.Errorf("%w: cannot convert %s: %s", ErrUnsupported, Describe(s), why)
+	}
 	if !p.container.stores(s) {
 		return Output{}, fmt.Errorf("%w: cannot convert %s: %s; use another codec in audio.convertLossless, such as pcm in container mkv or mov", ErrUnsupported, Describe(s), why)
 	}

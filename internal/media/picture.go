@@ -45,7 +45,7 @@ func (p Prober) FindPicture(ctx context.Context, info *Info, s Stream) (Area, er
 	look := func(before, after []string) (Area, error) {
 		args := append([]string{"-v", "error", "-nostdin", "-protocol_whitelist", "file"}, before...)
 		args = append(args, "-i", "file:"+info.Path, "-map", "0:"+strconv.Itoa(s.Index))
-		out, err := output(ctx, p.FFmpeg, append(append(args, after...), "-vf", filter, "-f", "null", "-")...)
+		out, _, err := output(ctx, p.FFmpeg, append(append(args, after...), "-vf", filter, "-f", "null", "-")...)
 		return readPicture(string(out)), err
 	}
 	if info.Duration < time.Minute {

@@ -29,7 +29,7 @@ func TestCheckOutput(t *testing.T) {
 		{"stream missing", func(f *file) { f.streams = f.streams[:font] }, "expected 4 streams, found 3"},
 		{"one more sound", func(f *file) { f.streams = append(f.streams, media.Stream{Index: 4, Type: "audio"}) }, "expected 4 streams, found 5"},
 		{"chapter names of MP4", func(f *file) { f.streams = append(f.streams, media.Stream{Index: 4, Type: "data"}) }, ""},
-		{"type", func(f *file) { f.streams[audio].Type = "data" }, "became data aac"},
+		{"type", func(f *file) { f.streams[audio].Type = "video" }, "became video aac"},
 		{"codec", func(f *file) { f.streams[video].Codec = "h264" }, "became video h264, expected hevc"},
 		{"codec of a font", func(f *file) { f.streams[font].Codec = "otf" }, "became attachment otf, expected ttf"},
 		{"language", func(f *file) { f.streams[audio].Tags = nil }, "lost its language, now und"},

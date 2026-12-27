@@ -91,7 +91,7 @@ func (o *Options) conversionJob(c conversion) (*batchv1.Job, error) {
 		args[i] = escape(args[i])
 	}
 
-	main := container(containerName, o.Image, args, o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, c.sourceBytes), c.mounts)
+	main := container(containerName, o.Image, args, o.defaultsFor(&prof.Spec).resourcesFor(&prof.Spec.Resources, c.sourceBytes), c.mounts)
 	main.Env = append(main.Env, corev1.EnvVar{Name: profileEnv, Value: escape(string(profileJSON))})
 	return o.job(c, volume, nil, main), nil
 }

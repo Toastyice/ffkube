@@ -104,7 +104,7 @@ func (o *Options) needs(j *v1alpha1.FFmpegJob, prof *v1alpha1.TranscodeProfile, 
 	if prof == nil {
 		return o.resourcesFor(new(ptr.Deref(j.Spec.Resources, v1alpha1.ResourcesSpec{})), bytes)
 	}
-	return o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, bytes)
+	return o.defaultsFor(&prof.Spec).resourcesFor(&prof.Spec.Resources, bytes)
 }
 
 // mainInput is the file that stands for the whole FFmpegJob in lists and messages.

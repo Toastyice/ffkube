@@ -1,6 +1,7 @@
 package convert
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -22,7 +23,7 @@ type Preview struct {
 	// Reason says why the file would be moved or refused.
 	Reason string `json:"reason,omitempty"`
 	Output string `json:"output,omitempty"`
-	// SourceVideo and OutputVideo look like "h264 2560x1440".
+	// SourceVideo and OutputVideo look like "h264 2560x1440", or "flac 2ch" without a video.
 	SourceVideo string   `json:"sourceVideo,omitempty"`
 	OutputVideo string   `json:"outputVideo,omitempty"`
 	Dropped     []string `json:"dropped,omitempty"`
@@ -45,7 +46,7 @@ func (c *Converter) Preview(ctx context.Context, req Request) (*Preview, error) 
 	}
 	p := &Preview{}
 	if info != nil {
-		p.SourceVideo = describeVideo(info)
+		p.SourceVideo = describe(info)
 	}
 	if err != nil {
 		p.Action, p.Reason = PreviewRefuse, err.Error()
@@ -66,6 +67,10 @@ func (c *Converter) Preview(ctx context.Context, req Request) (*Preview, error) 
 }
 
 func describeOutput(pl *plan.Plan) string {
+	if pl.AudioOnly {
+		o := pl.Audio()
+		return describeAudio(o.Codec, cmp.Or(o.Channels, o.Source.Channels))
+	}
 	width, height := pl.Width, pl.Height
 	if pl.Unchanged { // a note to turn the picture also stays
 		width, height = pl.Video().Source.ShownSize()

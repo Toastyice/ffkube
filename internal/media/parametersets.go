@@ -33,7 +33,7 @@ func (p Prober) ParameterSetsChange(ctx context.Context, path string, s Stream) 
 			"-map", "0:" + strconv.Itoa(s.Index), "-c", "copy", "-bsf", kind.filters}
 		return append(append(a, limit...), "-f", kind.format, "-")
 	}
-	first, err := output(ctx, p.FFmpeg, args("-frames:v", "1")...)
+	first, _, err := output(ctx, p.FFmpeg, args("-frames:v", "1")...)
 	if err != nil {
 		return false, err
 	}

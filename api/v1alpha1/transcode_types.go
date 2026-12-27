@@ -100,7 +100,8 @@ type TranscodeStatus struct {
 	// report; otherwise they are in the log.
 	Dropped []string `json:"dropped,omitempty"`
 
-	// SourceVideo is codec and size of the original, like "h264 2560x1440".
+	// SourceVideo is codec and size of the original, like "h264 2560x1440". For a file
+	// without a video, it is the codec and channels of the audio, like "flac 2ch".
 	SourceVideo string `json:"sourceVideo,omitempty"`
 	// OutputVideo is codec and size of the result.
 	OutputVideo string `json:"outputVideo,omitempty"`

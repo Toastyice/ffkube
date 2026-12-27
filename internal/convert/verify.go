@@ -14,12 +14,14 @@ import (
 )
 
 // checkComplete compares what the header promises with what is in the file.
-func checkComplete(info *media.Info, tracks media.Tracks, drift time.Duration) error {
-	video, err := plan.MainVideo(info)
-	if err != nil {
+func checkComplete(info *media.Info, audioOnly bool, tracks media.Tracks, drift time.Duration) error {
+	if audioOnly {
+		if tracks[info.OfType("audio")[0].Index].Packets == 0 {
+			return fmt.Errorf("%w: the audio is empty", ErrBadInput)
+		}
+	} else if video, err := plan.MainVideo(info); err != nil {
 		return err
-	}
-	if tracks[video.Index].Packets == 0 {
+	} else if tracks[video.Index].Packets == 0 {
 		return fmt.Errorf("%w: the video stream is empty", ErrBadInput)
 	}
 	if end := tracks.End(); info.Duration > 0 && end < info.Duration-drift {
@@ -34,18 +36,25 @@ func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tra
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %s", ErrVerify, fmt.Sprintf(format, args...))
 	}
-	// MP4 stores chapter names and the time code as tracks of their own.
-	extra := out.Streams[min(len(pl.Outputs), len(out.Streams)):]
-	if len(out.Streams) < len(pl.Outputs) || slices.ContainsFunc(extra, func(s media.Stream) bool { return s.Type != "data" }) {
-		return fail("expected %d streams, found %d", len(pl.Outputs), len(out.Streams))
+	// MP4 stores chapter names and the time code as tracks of their own. The covers of
+	// music come after them.
+	streams := slices.DeleteFunc(slices.Clone(out.Streams), func(s media.Stream) bool { return s.Type == "data" })
+	if len(streams) != len(pl.Outputs) {
+		return fail("expected %d streams, found %d", len(pl.Outputs), len(streams))
 	}
 	for i, want := range pl.Outputs {
-		have := out.Streams[i]
+		have := streams[i]
 		name := plan.Describe(want.Source)
 		if have.Type != want.Source.Type || have.Codec != want.Codec {
 			return fail("%s became %s %s, expected %s", name, have.Type, have.Codec, want.Codec)
 		}
 		if have.Type == "attachment" {
+			continue
+		}
+		if want.Cover() {
+			if before, after := src[want.Source.Index].Bytes, got[have.Index].Bytes; before != after {
+				return fail("the picture %s has %d bytes, expected %d", name, after, before)
+			}
 			continue
 		}
 		if want.Channels > 0 && have.Channels != want.Channels {
@@ -73,21 +82,21 @@ func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tra
 		if err := checkVideo(pl, have); err != nil {
 			return fail("%s", err)
 		}
-		if pl.ToneMapped {
-			if err := checkToneMapped(have); err != nil {
-				return fail("%s", err)
-			}
-		} else if err := cmp.Or(checkHDR(want.Source, have), checkProResColours(want, have)); err != nil {
+		if err := checkColours(pl, want, have); err != nil {
 			return fail("%s", err)
 		}
-		// Frames missing in the middle do not change the duration.
-		expected := pl.Frames(before.Packets)
-		if missing := expected - after.Packets; missing > 0 {
-			lost := time.Duration(float64(before.Span()) * float64(missing) / float64(expected))
-			if lost > drift {
-				return fail("%d of %d video frames are missing", missing, expected)
-			}
+		if err := checkFrames(pl.Frames(before.Packets), after.Packets, before.Span(), drift); err != nil {
+			return fail("%s", err)
 		}
+	}
+	return nil
+}
+
+// checkFrames finds frames that are missing in the middle, which do not change the duration.
+func checkFrames(expected, have int64, length, drift time.Duration) error {
+	missing := expected - have
+	if missing > 0 && time.Duration(float64(length)*float64(missing)/float64(expected)) > drift {
+		return fmt.Errorf("%d of %d video frames are missing", missing, expected)
 	}
 	return nil
 }
@@ -117,6 +126,13 @@ func checkVideo(pl *plan.Plan, have media.Stream) error {
 		return fmt.Errorf("pixel format is %s, expected %s", have.PixelFormat, pl.PixelFormat)
 	}
 	return nil
+}
+
+func checkColours(pl *plan.Plan, want plan.Output, have media.Stream) error {
+	if pl.ToneMapped {
+		return checkToneMapped(have)
+	}
+	return cmp.Or(checkHDR(want.Source, have), checkProResColours(want, have))
 }
 
 // checkHDR compares what a screen needs to show an HDR video correctly. Only a copied

@@ -45,6 +45,8 @@ var harmless = []string{
 	// FLAC from TrueHD, which ffmpeg decodes to 32 bits although it has at most 24.
 	// The plan never gives FLAC a track that really has more.
 	"encoding as 24 bits-per-sample, more is considered experimental",
+	// Printed for M4A files because of their cover picture. The sound is not affected.
+	"stream 0, timescale not set",
 	// Printed for videos with the full colour range. ffmpeg reads the range from
 	// the file and keeps it.
 	"deprecated pixel format used, make sure you did set range correctly",
@@ -193,10 +195,11 @@ func (c *Converter) logCommand(stage string, args []string) {
 
 // readProgress counts video frames. The time and speed that ffmpeg reports are
 // no use: they follow the track that is furthest behind, and so stop at the
-// last subtitle. The size of the result so far goes to written.
+// last subtitle. Only without a video, when there is one track, they are right. The size of the result so far goes to written.
 func (c *Converter) readProgress(r io.Reader, stage string, video media.Track, written func(int64)) {
 	var done int64
-	var fps float64
+	var fps, speed float64
+	var position time.Duration
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		key, value, _ := strings.Cut(sc.Text(), "=")
@@ -206,12 +209,20 @@ func (c *Converter) readProgress(r io.Reader, stage string, video media.Track, w
 			done, _ = strconv.ParseInt(value, 10, 64)
 		case "fps":
 			fps, _ = strconv.ParseFloat(value, 64)
+		case "out_time_us":
+			n, _ := strconv.ParseInt(value, 10, 64)
+			position = time.Duration(n) * time.Microsecond
+		case "speed":
+			speed, _ = strconv.ParseFloat(strings.TrimSuffix(value, "x"), 64)
 		case "total_size": // N/A if ffmpeg writes no file
 			if size, err := strconv.ParseInt(value, 10, 64); err == nil {
 				written(size)
 			}
 		case "progress": // the last line of each report
 			p := encodingProgress(done, fps, video)
+			if video.Packets == 0 {
+				p = audioProgress(position, speed, video.Span())
+			}
 			p.Stage = stage
 			if stage == StageSampling { // nobody knows yet how many samples it takes
 				p = Progress{Stage: stage}
@@ -236,6 +247,19 @@ func encodingProgress(done int64, fps float64, video media.Track) Progress {
 	if fps > 0 {
 		p.Speed = fps * video.Span().Seconds() / float64(total)
 		p.RemainingSeconds = int64(float64(total-done) / fps)
+	}
+	return p
+}
+
+func audioProgress(position time.Duration, speed float64, length time.Duration) Progress {
+	p := Progress{Stage: StageEncoding, Speed: speed}
+	if length <= 0 {
+		return p
+	}
+	position = min(max(position, 0), length)
+	p.Percent = int32(100 * position / length)
+	if speed > 0 {
+		p.RemainingSeconds = int64((length - position).Seconds() / speed)
 	}
 	return p
 }

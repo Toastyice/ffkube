@@ -119,10 +119,16 @@ func (s Stream) CoverArt() bool { return s.Type == "video" && s.Disposition["att
 type Info struct {
 	Path string
 	Size int64
-	// Container is mkv, mp4 or mov, or empty for others and if it is not certain.
+	// Container is mkv, mp4, mov, opus, m4a, mp3 or flac, or empty for others and if it is
+	// not certain.
 	Container string
 	Duration  time.Duration // from the file header; 0 if missing
 	Streams   []Stream
+	// Tags are those of the whole file, such as the artist. Ogg files have them in the
+	// track instead, see TagsInTrack.
+	Tags        map[string]string
+	TagsInTrack bool
+	Chapters    int
 }
 
 func (i *Info) OfType(t string) []Stream {
@@ -165,17 +171,23 @@ func NormalizeLanguage(l string) string {
 	return l
 }
 
+// guessedDuration is what ffprobe prints if the file does not say how long it is, as in
+// AAC files without a container. The guess was 193 seconds for a file of 20.
+const guessedDuration = "Estimating duration from bitrate"
+
 // Prober runs ffprobe, and ffmpeg where ffprobe cannot look into the pictures.
 type Prober struct{ FFprobe, FFmpeg string }
 
 func (p Prober) Probe(ctx context.Context, path string) (*Info, error) {
-	out, err := p.run(ctx, "-show_format", "-show_streams", "-of", "json", "file:"+path)
+	out, messages, err := output(ctx, p.FFprobe, "-v", "warning", "-protocol_whitelist", "file",
+		"-show_format", "-show_streams", "-show_chapters", "-of", "json", "file:"+path)
 	if err != nil {
 		return nil, err
 	}
 	var raw struct {
-		Streams []Stream `json:"streams"`
-		Format  struct {
+		Streams  []Stream   `json:"streams"`
+		Chapters []struct{} `json:"chapters"`
+		Format   struct {
 			Name     string            `json:"format_name"`
 			Duration string            `json:"duration"`
 			Size     string            `json:"size"`
@@ -185,10 +197,12 @@ func (p Prober) Probe(ctx context.Context, path string) (*Info, error) {
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, fmt.Errorf("parse ffprobe output: %w", err)
 	}
-	info := &Info{Path: path, Streams: raw.Streams}
+	info := &Info{Path: path, Streams: raw.Streams, Tags: raw.Format.Tags, TagsInTrack: raw.Format.Name == "ogg", Chapters: len(raw.Chapters)}
 	info.Size, _ = strconv.ParseInt(raw.Format.Size, 10, 64)
-	info.Duration, _ = seconds(raw.Format.Duration)
-	if info.Container, err = containerOf(path, raw.Format.Name, raw.Format.Tags["major_brand"]); err != nil {
+	if !strings.Contains(messages, guessedDuration) {
+		info.Duration, _ = seconds(raw.Format.Duration)
+	}
+	if info.Container, err = containerOf(path, raw.Format.Name, raw.Format.Tags["major_brand"], info.OfType("audio")); err != nil {
 		return nil, err
 	}
 	for i, s := range info.Streams {
@@ -226,17 +240,18 @@ func (p Prober) frameData(ctx context.Context, path string, stream int) ([]SideD
 }
 
 func (p Prober) run(ctx context.Context, args ...string) ([]byte, error) {
-	return output(ctx, p.FFprobe, append([]string{"-v", "error", "-protocol_whitelist", "file"}, args...)...)
+	out, _, err := output(ctx, p.FFprobe, append([]string{"-v", "error", "-protocol_whitelist", "file"}, args...)...)
+	return out, err
 }
 
-func output(ctx context.Context, program string, args ...string) ([]byte, error) {
+func output(ctx context.Context, program string, args ...string) (out []byte, messages string, err error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, probeError(ctx, err, stderr.String())
+		return nil, "", probeError(ctx, err, stderr.String())
 	}
-	return stdout.Bytes(), nil
+	return stdout.Bytes(), stderr.String(), nil
 }
 
 func probeError(ctx context.Context, err error, stderr string) error {

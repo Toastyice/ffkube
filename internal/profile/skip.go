@@ -37,8 +37,8 @@ func validateSkip(rules []v1alpha1.SkipRule, bad func(string, ...any)) {
 			bad("spec.skip[%d].maxDuration: must be positive", i)
 		}
 		for _, c := range r.Containers {
-			if !slices.Contains([]v1alpha1.Container{v1alpha1.ContainerMKV, v1alpha1.ContainerMP4, v1alpha1.ContainerMOV}, c) {
-				bad("spec.skip[%d].containers: must be mkv, mp4 or mov", i)
+			if !c.AudioOnly() && !slices.Contains([]v1alpha1.Container{v1alpha1.ContainerMKV, v1alpha1.ContainerMP4, v1alpha1.ContainerMOV}, c) {
+				bad("spec.skip[%d].containers: must be mkv, mp4, mov, opus, m4a, mp3 or flac", i)
 			}
 		}
 		for _, h := range r.HDR {

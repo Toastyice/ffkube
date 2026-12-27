@@ -346,8 +346,9 @@ spec:
                 format: date-time
                 type: string
               sourceVideo:
-                description: SourceVideo is codec and size of the original, like "h264
-                  2560x1440".
+                description: |-
+                  SourceVideo is codec and size of the original, like "h264 2560x1440". For a file
+                  without a video, it is the codec and channels of the audio, like "flac 2ch".
                 type: string
               speed:
                 description: 'Speed compares with playback: at 0.50x, one hour of

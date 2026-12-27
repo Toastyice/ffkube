@@ -87,7 +87,7 @@ spec:
                         description: |-
                           Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
                           eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless. pcm is not compressed at
-                          all, for editing programs, and needs container mov or mkv.
+                          all, for editing programs, and needs container mov or mkv. mp3 is for old devices, and always stereo or mono.
                         enum:
                         - aac
                         - opus
@@ -95,6 +95,7 @@ spec:
                         - eac3
                         - flac
                         - pcm
+                        - mp3
                         type: string
                       maxChannels:
                         description: |-
@@ -117,11 +118,11 @@ spec:
                     - message: bitrate is required, except for flac and pcm, which
                         have none
                       rule: (self.codec in ['flac', 'pcm']) != has(self.bitrate)
-                    - message: surroundBitrate has no effect with flac, pcm or maxChannels
-                        2
+                    - message: surroundBitrate has no effect with flac, pcm, mp3 or
+                        maxChannels 2
                       rule: '!has(self.surroundBitrate) || (!(self.codec in [''flac'',
-                        ''pcm'']) && !(has(self.maxChannels) && self.maxChannels ==
-                        2))'
+                        ''pcm'', ''mp3'']) && !(has(self.maxChannels) && self.maxChannels
+                        == 2))'
                   convertLossy:
                     description: |-
                       ConvertLossy re-encodes tracks that are already compressed, which costs a
@@ -137,7 +138,7 @@ spec:
                         description: |-
                           Codec: opus sounds best for its size. aac plays almost everywhere. ac3 and
                           eac3 are for receivers, and store at most 6 channels (5.1). flac is lossless. pcm is not compressed at
-                          all, for editing programs, and needs container mov or mkv.
+                          all, for editing programs, and needs container mov or mkv. mp3 is for old devices, and always stereo or mono.
                         enum:
                         - aac
                         - opus
@@ -145,6 +146,7 @@ spec:
                         - eac3
                         - flac
                         - pcm
+                        - mp3
                         type: string
                       from:
                         description: From lists the codecs to convert. dts means DTS
@@ -193,11 +195,11 @@ spec:
                     - message: bitrate is required, except for flac and pcm, which
                         have none
                       rule: (self.codec in ['flac', 'pcm']) != has(self.bitrate)
-                    - message: surroundBitrate has no effect with flac, pcm or maxChannels
-                        2
+                    - message: surroundBitrate has no effect with flac, pcm, mp3 or
+                        maxChannels 2
                       rule: '!has(self.surroundBitrate) || (!(self.codec in [''flac'',
-                        ''pcm'']) && !(has(self.maxChannels) && self.maxChannels ==
-                        2))'
+                        ''pcm'', ''mp3'']) && !(has(self.maxChannels) && self.maxChannels
+                        == 2))'
                   defaultLanguages:
                     description: |-
                       DefaultLanguages decides which track starts by itself: the first normal one, no
@@ -250,7 +252,7 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: loudness needs addStereo, or a conversion to aac, opus,
-                    ac3 or eac3; copied tracks, flac and pcm keep their volume
+                    mp3, ac3 or eac3; copied tracks, flac and pcm keep their volume
                   rule: '!has(self.loudness) || has(self.addStereo) || (has(self.convertLossless)
                     && !(self.convertLossless.codec in [''flac'', ''pcm''])) || (has(self.convertLossy)
                     && self.convertLossy.codec != ''pcm'')'
@@ -259,11 +261,16 @@ spec:
                   Container is the file format of the output. mkv stores nearly everything.
                   mp4 plays on more devices, but has no picture subtitles, fonts or styled
                   subtitles, and not every kind of audio. mov is for editing programs, and has
-                  the same limits, but stores uncompressed audio.
+                  the same limits, but stores uncompressed audio. opus, m4a, mp3 and flac are for
+                  music, podcasts and audiobooks: files without a video, and with one audio track.
                 enum:
                 - mkv
                 - mp4
                 - mov
+                - opus
+                - m4a
+                - mp3
+                - flac
                 type: string
               resources:
                 description: Resources of the conversion. What is not set comes from
@@ -396,8 +403,12 @@ spec:
                         - mkv
                         - mp4
                         - mov
+                        - opus
+                        - m4a
+                        - mp3
+                        - flac
                         type: string
-                      maxItems: 3
+                      maxItems: 7
                       minItems: 1
                       type: array
                       x-kubernetes-list-type: atomic
@@ -546,10 +557,8 @@ spec:
                   rule: '!has(self.maxDurationDrift) || duration(self.maxDurationDrift)
                     > duration(''0s'')'
               video:
-                description: |-
-                  VideoSpec has settings for every encoder, and one block for the encoder
-                  itself. Options that only one encoder knows, and numbers that mean something
-                  else in each of them, belong in that block.
+                description: Video is required, except for files with only audio,
+                  see container.
                 properties:
                   blackBars:
                     description: |-
@@ -1298,33 +1307,61 @@ spec:
                   rule: '!has(self.denoise) || !has(self.svtav1) || !has(self.svtav1.filmGrain)'
             required:
             - container
-            - video
             type: object
             x-kubernetes-validations:
             - message: skip has no use with video.copy, which never encodes the video
-              rule: '!has(self.video.copy) || !has(self.skip) || size(self.skip) ==
-                0'
+              rule: '!has(self.video) || !has(self.video.copy) || !has(self.skip)
+                || size(self.skip) == 0'
             - message: verify.vmaf and verify.minSavingPercent have no use with video.copy,
                 which never encodes the video
-              rule: '!has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf)
-                && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent
-                == 0))'
+              rule: '!has(self.video) || !has(self.video.copy) || !has(self.verify)
+                || (!has(self.verify.vmaf) && (!has(self.verify.minSavingPercent)
+                || self.verify.minSavingPercent == 0))'
             - message: video.ffv1 needs container mkv
-              rule: '!has(self.video.ffv1) || self.container == ''mkv'''
+              rule: '!has(self.video) || !has(self.video.ffv1) || self.container ==
+                ''mkv'''
             - message: verify.vmaf has no use with video.ffv1, which is lossless
-              rule: '!has(self.video.ffv1) || !has(self.verify) || !has(self.verify.vmaf)'
+              rule: '!has(self.video) || !has(self.video.ffv1) || !has(self.verify)
+                || !has(self.verify.vmaf)'
             - message: video.prores needs container mov or mkv
-              rule: '!has(self.video.prores) || self.container != ''mp4'''
+              rule: '!has(self.video) || !has(self.video.prores) || self.container
+                != ''mp4'''
             - message: video.ffv1 and video.prores need resources.scratch, because
                 their results can be many times larger than the source
-              rule: '!(has(self.video.ffv1) || has(self.video.prores)) || (has(self.resources)
-                && has(self.resources.scratch))'
+              rule: '!has(self.video) || !(has(self.video.ffv1) || has(self.video.prores))
+                || (has(self.resources) && has(self.resources.scratch))'
             - message: container mov cannot store the videos of svtav1 and vp9
-              rule: self.container != 'mov' || !(has(self.video.svtav1) || has(self.video.vp9))
+              rule: self.container != 'mov' || !has(self.video) || !(has(self.video.svtav1)
+                || has(self.video.vp9))
             - message: audio codec pcm needs container mov or mkv
               rule: self.container != 'mp4' || !has(self.audio) || !((has(self.audio.convertLossless)
                 && self.audio.convertLossless.codec == 'pcm') || (has(self.audio.convertLossy)
                 && self.audio.convertLossy.codec == 'pcm'))
+            - message: video is required, but not allowed with the containers opus,
+                m4a, mp3 and flac, which are for files with only audio
+              rule: (self.container in ['opus', 'm4a', 'mp3', 'flac']) != has(self.video)
+            - message: the audio codec must be opus, mp3 or flac as in the name of
+                the container, and aac for m4a
+              rule: '!(self.container in [''opus'', ''m4a'', ''mp3'', ''flac'']) ||
+                !has(self.audio) || ((!has(self.audio.convertLossless) || self.audio.convertLossless.codec
+                == (self.container == ''m4a'' ? ''aac'' : self.container)) && (!has(self.audio.convertLossy)
+                || self.audio.convertLossy.codec == (self.container == ''m4a'' ? ''aac''
+                : self.container)))'
+            - message: audio.addStereo, audio.defaultLanguages, subtitles, attachments,
+                verify.vmaf and verify.minSavingPercent have no use with the containers
+                opus, m4a, mp3 and flac, which store one audio track
+              rule: '!(self.container in [''opus'', ''m4a'', ''mp3'', ''flac'']) ||
+                ((!has(self.audio) || (!has(self.audio.addStereo) && !has(self.audio.defaultLanguages)))
+                && (!has(self.subtitles) || (!has(self.subtitles.keepLanguages) &&
+                !has(self.subtitles.defaultLanguages) && !has(self.subtitles.whenUnsupported)))
+                && !has(self.attachments) && (!has(self.verify) || (!has(self.verify.vmaf)
+                && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent
+                == 0))))'
+            - message: with the containers opus, m4a, mp3 and flac, skip rules cannot
+                ask about the video; audioCodecs is for the codec of the audio
+              rule: '!(self.container in [''opus'', ''m4a'', ''mp3'', ''flac'']) ||
+                !has(self.skip) || self.skip.all(r, !has(r.codecs) && !has(r.minWidth)
+                && !has(r.maxWidth) && !has(r.pixelFormats) && !has(r.hdr) && !has(r.interlaced))'
         required:
         - spec
         type: object

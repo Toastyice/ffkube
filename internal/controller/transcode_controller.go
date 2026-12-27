@@ -182,7 +182,7 @@ func (r *TranscodeReconciler) whyWaiting(ctx context.Context, t *v1alpha1.Transc
 	if err := r.List(ctx, &nodes, client.UnsafeDisableDeepCopy); err != nil {
 		return "", err
 	}
-	needs := r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests
+	needs := r.Options.defaultsFor(&prof.Spec).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests
 	if none := noNodeFor(r.Options.converting(nodes.Items), needs); none != "" {
 		return none, nil
 	}

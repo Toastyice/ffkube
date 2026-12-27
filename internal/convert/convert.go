@@ -258,7 +258,7 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 		if tracks, err = c.prober().ScanPackets(ctx, src); err != nil {
 			return err
 		}
-		return checkComplete(info, tracks, req.Profile.Spec.Verify.MaxDurationDrift.Duration)
+		return checkComplete(info, pl.AudioOnly, tracks, req.Profile.Spec.Verify.MaxDurationDrift.Duration)
 	})
 	if err != nil {
 		return nil, err
@@ -272,9 +272,9 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 		Source: req.Source, SourceBytes: before.Size(), SourceModTime: before.ModTime(),
 		Output: OutputName(req.Source, pl), KeepOriginal: req.KeepOriginal,
 		Dropped: pl.Dropped, Warnings: pl.Warning,
-		SourceVideo: describeVideo(info), OutputVideo: describeVideo(info),
+		SourceVideo: describe(info), OutputVideo: describe(info),
 	}
-	if !pl.Move && pl.Video().Copied() {
+	if !pl.Move && pl.CopiesVideo() {
 		if err := checkCopyable(pl, tracks); err != nil {
 			return nil, err
 		}
@@ -369,6 +369,9 @@ func (c *Converter) encode(ctx context.Context, scratch string, info *media.Info
 	if err != nil {
 		return "", err
 	}
+	if pl.AudioOnly {
+		return out, nil
+	}
 	video := pl.Video()
 	want := spec.Verify.MinSavingPercent
 	if want == 0 || video.Copied() || video.Source.Codec != video.Codec || pl.Scaled || pl.Cropped || pl.Denoised || pl.ToneMapped || pl.Deinterlaced {
@@ -430,16 +433,24 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 			err = fmt.Errorf("the source could not be read to the end: %s", err.Error()) // no longer permanent
 		}
 	}()
-	video := pl.Video()
+	if s, ok := pl.PictureTag(); ok {
+		file, err := c.writePictureTag(ctx, info.Path, s, filepath.Dir(out))
+		if err != nil {
+			return nil, err
+		}
+		pl = pl.WithTagFile(file)
+	}
+	video := pl.Outputs[0]
 	began := time.Now()
 	track := src[video.Source.Index]
-	track.Packets = pl.Frames(track.Packets) // for the progress
+	track.Packets = pl.Frames(track.Packets) // for the progress; 0 without a video
 	room, err := c.room(filepath.Dir(out))
 	if err != nil {
 		return nil, err
 	}
 	stage, args, hash := StageEncoding, pl.WatchBars(out+".").Args(info.Path, out), out+".source-hash"
 	switch {
+	case pl.AudioOnly:
 	case video.Copied():
 		// The checksum is a second output, so that the source is read only once.
 		stage, args = StageCopying, append(args, plan.HashArgs(video.Source, hash)...)
@@ -465,8 +476,8 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrVerify, err)
 	}
-	st.OutputVideo = describeVideo(outInfo)
-	if !video.Copied() {
+	st.OutputVideo = describe(outInfo)
+	if !pl.AudioOnly && !video.Copied() {
 		st.Frames = outTracks[0].Packets
 		st.AverageFPS = float64(st.Frames) / encoding.Seconds()
 	}
@@ -476,7 +487,10 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	if err := c.checkLoudness(ctx, pl, out); err != nil {
 		return nil, err
 	}
-	if video.Copied() {
+	if pl.AudioOnly {
+		st.Warnings = append(st.Warnings, lostInAudio(pl, info, outInfo)...)
+	}
+	if pl.CopiesVideo() {
 		if err := checkCopy(pl, src, outInfo, outTracks); err != nil {
 			return nil, err
 		}
@@ -495,8 +509,12 @@ func (c *Converter) runAndVerify(ctx context.Context, info *media.Info, src medi
 	return outTracks, nil
 }
 
-func describeVideo(info *media.Info) string {
+// describe names the video, or the audio of a file without one.
+func describe(info *media.Info) string {
 	s, err := plan.MainVideo(info)
+	if audio := info.OfType("audio"); err != nil && len(info.OfType("video")) == 0 && len(audio) > 0 {
+		return describeAudio(audio[0].Codec, audio[0].Channels)
+	}
 	if err != nil {
 		return ""
 	}

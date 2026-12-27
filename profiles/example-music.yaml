@@ -1,0 +1,25 @@
+# For music, podcasts and audiobooks: files without a video. Tags, cover pictures and chapters
+# are kept as far as the new format can store them.
+# It is not installed with the other profiles.
+#
+# Every file gets a Job of its own, which takes some seconds to start. A library with many
+# thousand songs therefore needs a day or more.
+apiVersion: ffkube.io/v1alpha1
+kind: TranscodeProfile
+metadata:
+  name: example-music
+spec:
+  container: opus                 # opus, m4a, mp3 or flac. They have no video, subtitles or attachments block
+
+  audio:
+    # The codec must be the one of the container: opus, mp3, flac, or aac for m4a.
+    convertLossless: { codec: opus, bitrate: 160k }   # FLAC, ALAC, WAV and others
+    # convertLossy: { from: [wmav2, vorbis], codec: opus, bitrate: 128k }   # costs a little quality
+
+  # Without this, MP3 and AAC files are refused, because Opus files cannot store them.
+  skip:
+    - audioCodecs: [mp3, aac]     # moved to the output unchanged
+
+  # Not needed: the default is less memory than for a video, 256Mi and at most 1Gi.
+  # resources:
+  #   requests: { cpu: 1 }        # one song uses little more than one core

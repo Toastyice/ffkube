@@ -18,19 +18,24 @@ type TranscodeProfile struct {
 	Spec TranscodeProfileSpec `json:"spec"`
 }
 
-// +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.skip) || size(self.skip) == 0",message="skip has no use with video.copy, which never encodes the video"
-// +kubebuilder:validation:XValidation:rule="!has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf) && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent == 0))",message="verify.vmaf and verify.minSavingPercent have no use with video.copy, which never encodes the video"
-// +kubebuilder:validation:XValidation:rule="!has(self.video.ffv1) || self.container == 'mkv'",message="video.ffv1 needs container mkv"
-// +kubebuilder:validation:XValidation:rule="!has(self.video.ffv1) || !has(self.verify) || !has(self.verify.vmaf)",message="verify.vmaf has no use with video.ffv1, which is lossless"
-// +kubebuilder:validation:XValidation:rule="!has(self.video.prores) || self.container != 'mp4'",message="video.prores needs container mov or mkv"
-// +kubebuilder:validation:XValidation:rule="!(has(self.video.ffv1) || has(self.video.prores)) || (has(self.resources) && has(self.resources.scratch))",message="video.ffv1 and video.prores need resources.scratch, because their results can be many times larger than the source"
-// +kubebuilder:validation:XValidation:rule="self.container != 'mov' || !(has(self.video.svtav1) || has(self.video.vp9))",message="container mov cannot store the videos of svtav1 and vp9"
+// +kubebuilder:validation:XValidation:rule="!has(self.video) || !has(self.video.copy) || !has(self.skip) || size(self.skip) == 0",message="skip has no use with video.copy, which never encodes the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.video) || !has(self.video.copy) || !has(self.verify) || (!has(self.verify.vmaf) && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent == 0))",message="verify.vmaf and verify.minSavingPercent have no use with video.copy, which never encodes the video"
+// +kubebuilder:validation:XValidation:rule="!has(self.video) || !has(self.video.ffv1) || self.container == 'mkv'",message="video.ffv1 needs container mkv"
+// +kubebuilder:validation:XValidation:rule="!has(self.video) || !has(self.video.ffv1) || !has(self.verify) || !has(self.verify.vmaf)",message="verify.vmaf has no use with video.ffv1, which is lossless"
+// +kubebuilder:validation:XValidation:rule="!has(self.video) || !has(self.video.prores) || self.container != 'mp4'",message="video.prores needs container mov or mkv"
+// +kubebuilder:validation:XValidation:rule="!has(self.video) || !(has(self.video.ffv1) || has(self.video.prores)) || (has(self.resources) && has(self.resources.scratch))",message="video.ffv1 and video.prores need resources.scratch, because their results can be many times larger than the source"
+// +kubebuilder:validation:XValidation:rule="self.container != 'mov' || !has(self.video) || !(has(self.video.svtav1) || has(self.video.vp9))",message="container mov cannot store the videos of svtav1 and vp9"
 // +kubebuilder:validation:XValidation:rule="self.container != 'mp4' || !has(self.audio) || !((has(self.audio.convertLossless) && self.audio.convertLossless.codec == 'pcm') || (has(self.audio.convertLossy) && self.audio.convertLossy.codec == 'pcm'))",message="audio codec pcm needs container mov or mkv"
+// +kubebuilder:validation:XValidation:rule="(self.container in ['opus', 'm4a', 'mp3', 'flac']) != has(self.video)",message="video is required, but not allowed with the containers opus, m4a, mp3 and flac, which are for files with only audio"
+// +kubebuilder:validation:XValidation:rule="!(self.container in ['opus', 'm4a', 'mp3', 'flac']) || !has(self.audio) || ((!has(self.audio.convertLossless) || self.audio.convertLossless.codec == (self.container == 'm4a' ? 'aac' : self.container)) && (!has(self.audio.convertLossy) || self.audio.convertLossy.codec == (self.container == 'm4a' ? 'aac' : self.container)))",message="the audio codec must be opus, mp3 or flac as in the name of the container, and aac for m4a"
+// +kubebuilder:validation:XValidation:rule="!(self.container in ['opus', 'm4a', 'mp3', 'flac']) || ((!has(self.audio) || (!has(self.audio.addStereo) && !has(self.audio.defaultLanguages))) && (!has(self.subtitles) || (!has(self.subtitles.keepLanguages) && !has(self.subtitles.defaultLanguages) && !has(self.subtitles.whenUnsupported))) && !has(self.attachments) && (!has(self.verify) || (!has(self.verify.vmaf) && (!has(self.verify.minSavingPercent) || self.verify.minSavingPercent == 0))))",message="audio.addStereo, audio.defaultLanguages, subtitles, attachments, verify.vmaf and verify.minSavingPercent have no use with the containers opus, m4a, mp3 and flac, which store one audio track"
+// +kubebuilder:validation:XValidation:rule="!(self.container in ['opus', 'm4a', 'mp3', 'flac']) || !has(self.skip) || self.skip.all(r, !has(r.codecs) && !has(r.minWidth) && !has(r.maxWidth) && !has(r.pixelFormats) && !has(r.hdr) && !has(r.interlaced))",message="with the containers opus, m4a, mp3 and flac, skip rules cannot ask about the video; audioCodecs is for the codec of the audio"
 type TranscodeProfileSpec struct {
 	// Container is the file format of the output. mkv stores nearly everything.
 	// mp4 plays on more devices, but has no picture subtitles, fonts or styled
 	// subtitles, and not every kind of audio. mov is for editing programs, and has
-	// the same limits, but stores uncompressed audio.
+	// the same limits, but stores uncompressed audio. opus, m4a, mp3 and flac are for
+	// music, podcasts and audiobooks: files without a video, and with one audio track.
 	Container Container `json:"container"`
 	// Skip selects files that are moved to the output unchanged. One matching rule
 	// is enough.
@@ -38,7 +43,9 @@ type TranscodeProfileSpec struct {
 	// +listType=atomic
 	Skip []SkipRule `json:"skip,omitempty"`
 
-	Video       VideoSpec        `json:"video"`
+	// Video is required, except for files with only audio, see container.
+	// +optional
+	Video       VideoSpec        `json:"video,omitzero"`
 	Audio       AudioSpec        `json:"audio,omitempty"`
 	Subtitles   SubtitleSpec     `json:"subtitles,omitempty"`
 	Attachments AttachmentPolicy `json:"attachments,omitempty"`
@@ -74,14 +81,32 @@ type ResourceAmounts struct {
 	Memory *resource.Quantity `json:"memory,omitempty"`
 }
 
-// +kubebuilder:validation:Enum=mkv;mp4;mov
+// +kubebuilder:validation:Enum=mkv;mp4;mov;opus;m4a;mp3;flac
 type Container string
 
 const (
 	ContainerMKV Container = "mkv"
 	ContainerMP4 Container = "mp4"
 	ContainerMOV Container = "mov"
+
+	ContainerOpus Container = "opus"
+	ContainerM4A  Container = "m4a"
+	ContainerMP3  Container = "mp3"
+	ContainerFLAC Container = "flac"
 )
+
+// AudioOnly reports whether the format is for files without a video.
+func (c Container) AudioOnly() bool {
+	return c == ContainerOpus || c == ContainerM4A || c == ContainerMP3 || c == ContainerFLAC
+}
+
+// AudioCodec is the codec that ffkube puts into such a format.
+func (c Container) AudioCodec() string {
+	if c == ContainerM4A {
+		return "aac"
+	}
+	return string(c)
+}
 
 // SkipRule matches a file if everything that is set in it is true. A fact that the
 // file does not tell, such as its duration, never matches.
@@ -121,7 +146,7 @@ type SkipRule struct {
 	PixelFormats []string `json:"pixelFormats,omitempty"`
 	// Containers that the file may have now. A WebM file is not mkv.
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=3
+	// +kubebuilder:validation:MaxItems=7
 	// +listType=atomic
 	Containers []Container `json:"containers,omitempty"`
 	// HDR matches videos with one of these kinds of high dynamic range.

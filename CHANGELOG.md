@@ -23,6 +23,11 @@ without the `v`, the version of the Helm chart.
 - New, off by default: `maxConversions` in a library limits how many of its files are converted at the same time. See
   [Only some nodes for a library](docs/usage.md#only-some-nodes-for-a-library)
 - New, off by default: `denoise` in a profile removes noise, which makes files smaller. See [Noise](docs/profiles.md#noise)
+- New: files without a video, such as music, podcasts and audiobooks, with the containers `opus`, `m4a`, `mp3` and `flac`. Tags,
+  covers and chapters are kept as far as the format can store them. See
+  [Music, podcasts and audiobooks](docs/profiles.md#music-podcasts-and-audiobooks)
+- New: audio tracks can become `mp3`
+- Fixed: files that do not say how long they are could count as cut off, because ffprobe only guessed the length
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`

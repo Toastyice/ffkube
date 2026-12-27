@@ -46,7 +46,7 @@ func (p Prober) CountFields(ctx context.Context, info *Info, s Stream) (Fields, 
 			// exact place.
 			args = append(args, "-noaccurate_seek", "-ss", strconv.FormatFloat(at.Seconds(), 'f', 3, 64))
 		}
-		out, err := output(ctx, p.FFmpeg, append(args, "-i", "file:"+info.Path, "-map", "0:"+strconv.Itoa(s.Index),
+		out, _, err := output(ctx, p.FFmpeg, append(args, "-i", "file:"+info.Path, "-map", "0:"+strconv.Itoa(s.Index),
 			"-frames:v", strconv.Itoa(frames), "-vf", fieldFilter, "-f", "null", "-")...)
 		if err != nil {
 			return Fields{}, err

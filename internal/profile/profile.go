@@ -56,15 +56,13 @@ func setDefaults(s *v1alpha1.TranscodeProfileSpec) {
 	if s.Audio.WhenNoMatch == "" {
 		s.Audio.WhenNoMatch = v1alpha1.NoMatchKeepAll
 	}
-	if s.Subtitles.WhenUnsupported == "" {
-		s.Subtitles.WhenUnsupported = v1alpha1.UnsupportedRemove
-	}
-	if s.Attachments == "" {
-		s.Attachments = v1alpha1.AttachmentsKeep
-	}
-	// With copy, these are not allowed, and the result is validated again: first the
+	// What is not allowed must stay empty, because the result is validated again: first the
 	// operator does this, then the converter with what the operator gave it.
-	if s.Video.Copy == nil {
+	if !s.Container.AudioOnly() {
+		s.Subtitles.WhenUnsupported = cmp.Or(s.Subtitles.WhenUnsupported, v1alpha1.UnsupportedRemove)
+		s.Attachments = cmp.Or(s.Attachments, v1alpha1.AttachmentsKeep)
+	}
+	if s.Video.Copy == nil && !s.Container.AudioOnly() {
 		s.Video.HDR = cmp.Or(s.Video.HDR, v1alpha1.HDRRefuse)
 		s.Video.Interlaced = cmp.Or(s.Video.Interlaced, v1alpha1.InterlacedIgnore)
 	}
@@ -82,8 +80,6 @@ func setDefaults(s *v1alpha1.TranscodeProfileSpec) {
 
 // validate repeats the rules of the CRD, because the converter also reads
 // profiles without an API server.
-//
-//nolint:gocognit // a flat list of independent checks
 func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
@@ -99,10 +95,34 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 		if s.Video.SVTAV1 != nil || s.Video.VP9 != nil {
 			bad("spec.container: mov cannot store the videos of svtav1 and vp9")
 		}
+	case v1alpha1.ContainerOpus, v1alpha1.ContainerM4A, v1alpha1.ContainerMP3, v1alpha1.ContainerFLAC:
 	default:
-		bad("spec.container: must be mkv, mp4 or mov")
+		bad("spec.container: must be mkv, mp4, mov, opus, m4a, mp3 or flac")
 	}
 	validateSkip(s.Skip, bad)
+	if s.Container.AudioOnly() {
+		validateAudioOnly(s, bad)
+	} else {
+		validateVideo(s, bad)
+	}
+	validateAudio(&s.Audio, bad)
+	if s.Verify.MaxDurationDrift.Duration <= 0 {
+		bad("spec.verify.maxDurationDrift: must be positive")
+	}
+	if s.Verify.MinSavingPercent < 0 || s.Verify.MinSavingPercent > 99 {
+		bad("spec.verify.minSavingPercent: must be 0 to 99")
+	}
+	if v := s.Verify.VMAF; v != nil && (v.EveryNthFrame < 1 || v.EveryNthFrame > 100) {
+		bad("spec.verify.vmaf.everyNthFrame: must be 1 to 100")
+	}
+	validateResources(&s.Resources, bad)
+	return errors.Join(errs...)
+}
+
+// validateVideo checks everything that only a file with a video can have.
+//
+//nolint:gocognit // a flat list of independent checks
+func validateVideo(s *v1alpha1.TranscodeProfileSpec, bad func(string, ...any)) {
 	fixedFormat := s.Video.Copy != nil || s.Video.FFV1 != nil || s.Video.ProRes != nil
 	switch {
 	case fixedFormat && s.Video.PixelFormat != "":
@@ -156,6 +176,12 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 			bad("spec.video.deinterlace.output: must be SameRate, DoubleRate or RestoreFilm")
 		}
 	}
+	if s.Subtitles.WhenUnsupported != v1alpha1.UnsupportedRemove && s.Subtitles.WhenUnsupported != v1alpha1.UnsupportedFail {
+		bad("spec.subtitles.whenUnsupported: must be Remove or Fail")
+	}
+	if s.Attachments != v1alpha1.AttachmentsKeep && s.Attachments != v1alpha1.AttachmentsRemove {
+		bad("spec.attachments: must be Keep or Remove")
+	}
 	encoders := 0
 	for _, set := range []bool{s.Video.X265 != nil, s.Video.SVTAV1 != nil, s.Video.X264 != nil, s.Video.VP9 != nil,
 		s.Video.Copy != nil, s.Video.FFV1 != nil, s.Video.ProRes != nil} {
@@ -187,24 +213,6 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	if s.Video.ProRes != nil {
 		validateProRes(s, bad)
 	}
-	validateAudio(&s.Audio, bad)
-	if s.Subtitles.WhenUnsupported != v1alpha1.UnsupportedRemove && s.Subtitles.WhenUnsupported != v1alpha1.UnsupportedFail {
-		bad("spec.subtitles.whenUnsupported: must be Remove or Fail")
-	}
-	if s.Attachments != v1alpha1.AttachmentsKeep && s.Attachments != v1alpha1.AttachmentsRemove {
-		bad("spec.attachments: must be Keep or Remove")
-	}
-	if s.Verify.MaxDurationDrift.Duration <= 0 {
-		bad("spec.verify.maxDurationDrift: must be positive")
-	}
-	if s.Verify.MinSavingPercent < 0 || s.Verify.MinSavingPercent > 99 {
-		bad("spec.verify.minSavingPercent: must be 0 to 99")
-	}
-	if v := s.Verify.VMAF; v != nil && (v.EveryNthFrame < 1 || v.EveryNthFrame > 100) {
-		bad("spec.verify.vmaf.everyNthFrame: must be 1 to 100")
-	}
-	validateResources(&s.Resources, bad)
-	return errors.Join(errs...)
 }
 
 var leastMemory, leastScratch = resource.MustParse("256Mi"), resource.MustParse("1Gi")

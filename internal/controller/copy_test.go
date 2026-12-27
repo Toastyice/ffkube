@@ -32,7 +32,7 @@ func TestCopyNeedsLittleMemory(t *testing.T) {
 		{"profile sets a limit", copying, v1alpha1.ResourcesSpec{Limits: set("2Gi")}, "3Gi", "8Gi", "256Mi", "2Gi"},
 	} {
 		o := &Options{CPURequest: resource.MustParse("2"), MemoryRequest: resource.MustParse(tc.operatorRequest), MemoryLimit: resource.MustParse(tc.operatorLimit)}
-		r := o.defaultsFor(&tc.video).resourcesFor(&tc.resources, gib)
+		r := o.defaultsFor(&v1alpha1.TranscodeProfileSpec{Video: tc.video}).resourcesFor(&tc.resources, gib)
 		request, limit := r.Requests[corev1.ResourceMemory], r.Limits[corev1.ResourceMemory]
 		if request.String() != tc.wantRequest || limit.String() != tc.limit || r.Requests.Cpu().String() != "2" {
 			t.Errorf("%s: got %s/%s, want %s/%s", tc.name, request.String(), limit.String(), tc.wantRequest, tc.limit)
@@ -54,5 +54,15 @@ func TestCopyJobMemory(t *testing.T) {
 	r := job.Spec.Template.Spec.Containers[0].Resources
 	if r.Requests.Memory().String() != "256Mi" || r.Limits.Memory().String() != "1Gi" {
 		t.Errorf("%+v", r)
+	}
+}
+
+func TestAudioNeedsLittleMemory(t *testing.T) {
+	o := &Options{MemoryRequest: resource.MustParse("3Gi"), MemoryLimit: resource.MustParse("8Gi")}
+	for container, want := range map[v1alpha1.Container]string{"opus": "256Mi", "m4a": "256Mi", "mp3": "256Mi", "flac": "256Mi", "mkv": "3Gi", "mp4": "3Gi", "mov": "3Gi"} {
+		r := o.defaultsFor(&v1alpha1.TranscodeProfileSpec{Container: container}).resourcesFor(&v1alpha1.ResourcesSpec{}, gib)
+		if got := r.Requests.Memory().String(); got != want {
+			t.Errorf("%s: got %s, want %s", container, got, want)
+		}
 	}
 }

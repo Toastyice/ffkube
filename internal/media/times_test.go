@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,11 +68,30 @@ func TestContainerOf(t *testing.T) {
 		if err := os.WriteFile(path, []byte(tc.start), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := containerOf(path, tc.format, tc.brand); err != nil || got != tc.want {
+		if got, err := containerOf(path, tc.format, tc.brand, nil); err != nil || got != tc.want {
 			t.Errorf("%+v: got %q, %v", tc, got, err)
 		}
 	}
-	if _, err := containerOf("/nonexistent", mkv, ""); err == nil {
+	if _, err := containerOf("/nonexistent", mkv, "", nil); err == nil {
 		t.Error("a file that cannot be read must be an error")
+	}
+}
+
+func TestContainerOfAudioFiles(t *testing.T) {
+	const mp4 = "mov,mp4,m4a,3gp,3g2,mj2"
+	for _, tc := range []struct{ path, format, brand, codecs, want string }{
+		{"a.mp3", "mp3", "", "mp3", "mp3"}, {"a.flac", "flac", "", "flac", "flac"},
+		{"a.ogg", "ogg", "", "opus", "opus"}, {"a.ogg", "ogg", "", "vorbis", ""}, {"a.ogg", "ogg", "", "opus opus", ""}, {"a.ogg", "ogg", "", "", ""},
+		{"a", mp4, "M4A ", "aac", "m4a"}, {"a", mp4, "M4B ", "aac", "m4a"},
+		{"a.M4A", mp4, "isom", "aac", "m4a"}, {"a.m4b", mp4, "mp42", "aac", "m4a"}, {"a.mp4", mp4, "isom", "aac", "mp4"},
+		{"a.wav", "wav", "", "pcm_s16le", ""},
+	} {
+		var audio []Stream
+		for _, c := range strings.Fields(tc.codecs) {
+			audio = append(audio, Stream{Type: "audio", Codec: c})
+		}
+		if got, err := containerOf(tc.path, tc.format, tc.brand, audio); err != nil || got != tc.want {
+			t.Errorf("%+v: got %q, %v", tc, got, err)
+		}
 	}
 }

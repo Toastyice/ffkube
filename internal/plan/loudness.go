@@ -93,13 +93,17 @@ func (o *Output) describeResult() string {
 func loudnessTags(s media.Stream) []string {
 	var tags []string
 	for k := range s.Tags {
-		name := strings.ToUpper(k)
-		if strings.HasPrefix(name, "REPLAYGAIN_") || strings.HasPrefix(name, "R128_") || strings.HasPrefix(name, "ITUNNORM") {
+		if loudnessTag(k) {
 			tags = append(tags, k)
 		}
 	}
 	slices.Sort(tags)
 	return tags
+}
+
+func loudnessTag(name string) bool {
+	name = strings.ToUpper(name)
+	return strings.HasPrefix(name, "REPLAYGAIN_") || strings.HasPrefix(name, "R128_") || strings.HasPrefix(name, "ITUNNORM")
 }
 
 // Unmeasured returns the numbers of the outputs whose loudness must be known before the

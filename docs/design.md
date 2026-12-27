@@ -142,6 +142,7 @@ short because of a read error is tried again.
 | Text subtitles that the container cannot store | converted to SRT for MKV, to plain MP4 subtitles for MP4 |
 | Other subtitles that it cannot store | removed with a warning, or refused, as the profile says |
 | Audio that it cannot store | refused before encoding, because a video without its sound is useless |
+| Music, podcasts, audiobooks | need a container for audio; a file with a video is refused there, because the video would be lost |
 | HDR10 | refused, or converted with `hdr: Keep`; colours and brightness data must then be the same |
 | HDR10, HDR10+, HLG with `hdr: ToneMap` | converted to SDR (BT.709); the result must be labelled so and have no brightness data of HDR |
 | Interlaced | converted as it is, with a warning if marked so; refused or deinterlaced if the profile has `interlaced` |
@@ -269,6 +270,17 @@ use another, 5.1 with side instead of rear speakers, and the encoder then stops.
 names the new arrangement, which keeps every channel. It also limits the volume when
 channels are mixed. ffmpeg does that only for some codecs, and up to 2.4 times full
 volume came out of a loud 5.1 track.
+
+Files with only audio need care with everything around the sound, because ffmpeg loses much of it without a message:
+
+- Ogg files have their tags in the track, all others in the file. ffmpeg copies them only to the same place, so music
+  from Ogg would arrive in MP3 without a title. The converter copies both to the file.
+- M4A stores only the tags that ffmpeg knows. The converter compares the names of the tags in the source and the result, and
+  a warning lists what is missing.
+- ffmpeg cannot write a picture into an Opus file. It can read one from the tag `METADATA_BLOCK_PICTURE`, so the converter
+  makes this tag. The size of each picture must be the same in the result.
+- For some files, ffprobe guesses the length from the bitrate. For an AAC file of 20 seconds it said 193. Such a guess is
+  ignored, or healthy files would count as cut off.
 
 For `audio.loudness`, ffkube measures first, with the filter `ebur128`, and then sets one volume for the whole track.
 The filter `loudnorm` is not used, because it can change the volume during the film. Peaks stay 2 dB below the point of

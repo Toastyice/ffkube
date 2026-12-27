@@ -305,7 +305,7 @@ be true; one matching rule is enough:
 | `minWidth`, `maxWidth` | videos at least or at most this many pixels wide |
 | `maxDuration` | files at most this long, such as `3m` for trailers |
 | `pixelFormats` | `yuv420p` has 8 bits, `yuv420p10le` has 10 |
-| `containers` | files that already are `mkv`, `mp4` or `mov` |
+| `containers` | files that already are `mkv`, `mp4`, `mov`, `opus`, `m4a`, `mp3` or `flac` |
 | `hdr` | `HDR10`, `HDR10Plus`, `HLG` or `DolbyVision` |
 | `audioCodecs` | files in which **every** audio track has one of these codecs, or that have no audio. `pcm` is every kind of PCM. `dts` does not include DTS-HD MA, which is `dts-hd` |
 | `audio` | files in which at least one track has `Atmos` or `DTSX`, which lose their height information in a conversion |
@@ -344,6 +344,7 @@ Atmos and DTS:X lose their height information in every conversion, also to FLAC.
 | `ac3`, `eac3` | receivers and soundbars; at most 5.1, so 7.1 is mixed down |
 | `flac` | keeping lossless sound, for example instead of PCM; has no bitrate |
 | `pcm` | editing: uncompressed and large; not in MP4; has no bitrate |
+| `mp3` | very old devices; only stereo and mono |
 
 `pcm` gets as many bits as the original has: 16, 24 or 32, or floating point. Compressed tracks
 such as AAC get 24 bits. `flac` stores at most 24 bits here. A track with more is copied with a
@@ -386,13 +387,56 @@ Loud moments would be distorted if the volume went up too far. `peaks` decides a
 
 With `Limit`, a track with many loud moments still ends some LUFS below the target.
 
-- **Only tracks that are converted change**: by `addStereo`, or `convertLossless` and `convertLossy` to `aac`, `opus`, `ac3` or
+- **Only tracks that are converted change**: by `addStereo`, or `convertLossless` and `convertLossy` to `aac`, `opus`, `mp3`, `ac3` or
   `eac3`. Copied tracks keep their volume, also those that already have the codec of `convertLossy`. So do `flac`
   and `pcm`.
 - It reads the whole file once more before the conversion, which takes a while from a slow share.
 - The loudness of the result is measured, too. If it is wrong, the original stays.
 - If the loudness cannot be measured, the file is converted without a change of the volume, with a warning.
 - Report mode does not measure anything.
+
+## Music, podcasts and audiobooks
+
+Files without a video need a profile of their own. Its container is `opus`, `m4a`, `mp3` or `flac`, and it has no `video`
+block:
+
+```yaml
+spec:
+  container: opus
+  audio:
+    convertLossless: { codec: opus, bitrate: 160k }     # FLAC, ALAC, WAV and others
+  skip:
+    - audioCodecs: [mp3, aac]                           # moved to the output unchanged
+```
+
+| `container` | Codec | Good for |
+|---|---|---|
+| `opus` | `opus` | the best sound for its size |
+| `m4a` | `aac` | Apple devices, audiobooks |
+| `mp3` | `mp3` | old players and car radios |
+| `flac` | `flac` | keeping lossless sound, for example instead of WAV |
+
+A lossy file, such as an MP3, is refused unless `convertLossy` lists its codec or a `skip` rule moves it. Converting it costs a
+little quality. A file that already is what the profile makes is moved unchanged, also an audiobook with the name `.m4b`.
+
+| In the original | What happens |
+|---|---|
+| Title, artist, album, track and other tags | kept. M4A knows only a fixed list; a warning names those that are lost, such as MusicBrainz numbers and ReplayGain |
+| Cover pictures | JPEG and PNG are kept byte for byte, others are removed with a warning. Opus files keep only one picture |
+| Chapters | kept, but FLAC cannot store them, so there is a warning |
+| Several audio tracks | refused; choose one with `audio.keepLanguages` |
+| A video | refused, also if it is only a still picture that is not marked as a cover |
+
+- The library must list the `extensions`, such as `[flac, wav, m4a, mp3]`. Other files in the folder, such as `cover.jpg`,
+  `.cue` and `.lrc`, stay in the input folder.
+- `song.flac` and `song.mp3` in one folder have the same result, `song.opus`. The second one fails and stays where it is.
+- `loudness` brings every song to the same loudness, also quiet songs on an album. ReplayGain tags are removed then.
+  Without `loudness`, they are kept.
+- Raw AAC, Ogg and MP3 files without a header do not say how long they are. ffkube cannot notice if such a file was cut off.
+- **Every file gets a Job of its own**, one per node at a time. The conversion of a song takes seconds, and starting the
+  Job often as long. Thousands of songs therefore take many hours, so give such a library a low `priority`.
+
+[example-music.yaml](../profiles/example-music.yaml) is a complete profile.
 
 ## Default tracks
 

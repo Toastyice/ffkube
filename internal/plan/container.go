@@ -21,6 +21,11 @@ type container struct {
 	audio       []string // stored as they are; nil means any
 	noAudio     []string // exceptions from any
 	attachments bool
+	// For files without a video. They have one audio track, and the covers in it.
+	audioOnly  bool
+	aliases    []string // other extensions for the same thing
+	pictureTag bool     // the cover is a tag, see PictureTag
+	noChapters bool
 	// language returns the code to write, and whether the format can store the
 	// language at all. ffmpeg drops others without a message. nil means any.
 	language func(string) (code string, ok bool)
@@ -68,6 +73,27 @@ var containers = map[v1alpha1.Container]container{
 		textSubtitles: []string{"subrip", "ass", "ssa", "webvtt", "text"},
 		textEncoder:   "mov_text", textCodec: "mov_text",
 	},
+	v1alpha1.ContainerOpus: {
+		name: "Opus", extension: ".opus", muxer: "opus", audioOnly: true, pictureTag: true, audio: []string{"opus"},
+	},
+	v1alpha1.ContainerM4A: {
+		// Not the muxer mp4: some players look at the brand that only this one writes.
+		name: "M4A", extension: ".m4a", aliases: []string{".m4b"}, muxer: "ipod", audioOnly: true,
+		args:     []string{"-movflags", "+faststart"},
+		audio:    []string{"aac", "alac"},
+		language: mp4Language,
+	},
+	v1alpha1.ContainerMP3: {
+		name: "MP3", extension: ".mp3", muxer: "mp3", audioOnly: true,
+		args:     []string{"-id3v2_version", "3"}, // many old devices do not know version 4
+		audio:    []string{"mp3"},
+		language: noTrackLanguage,
+	},
+	v1alpha1.ContainerFLAC: {
+		name: "FLAC", extension: ".flac", muxer: "flac", audioOnly: true, noChapters: true,
+		audio:    []string{"flac"},
+		language: noTrackLanguage,
+	},
 }
 
 // stores reports whether an audio track can be copied. DTS-HD has the same codec
@@ -87,6 +113,10 @@ func (c container) languageCode(l string) (code string, ok bool) {
 }
 
 var threeLetters = regexp.MustCompile(`^[a-z]{3}$`)
+
+// noTrackLanguage is for formats where only the whole file can have a language. ffmpeg copies
+// that with the other tags.
+func noTrackLanguage(l string) (string, bool) { return l, l == "und" }
 
 func mp4Language(l string) (string, bool) { return l, threeLetters.MatchString(l) }
 
