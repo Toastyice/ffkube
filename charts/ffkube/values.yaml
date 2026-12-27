@@ -20,13 +20,17 @@ media:
 conversion:
   # Names of the nodes that convert. Empty: every node that accepts normal pods.
   nodes: []
+  # Conversions that a node runs at the same time. More than 1 helps only nodes with many
+  # cores, and each one needs the memory below. The label ffkube.io/max-conversions on a node
+  # overrides this. See "Several conversions on one node" in docs/install.md.
+  perNode: 1
   # CPU and memory are defaults; a profile can have its own in spec.resources.
   # CPU reserved for one conversion. It always uses all idle cores beyond that,
   # and gives way when other pods need them. A higher value keeps it fast on a
   # busy node, but nodes with less unreserved CPU then never start one.
   cpu: 100m
   # Memory that must be free on the node, and the most a conversion may use.
-  memory: 3Gi
+  memory: 2Gi
   memoryLimit: 8Gi
   # The account that reads and writes the share.
   runAsUser: 1000

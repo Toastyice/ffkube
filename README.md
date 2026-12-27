@@ -13,7 +13,7 @@ VP9 on a free node, checked, and moved to the output folder. The original goes t
 only after that. It can also make ProRes for editing or lossless FFV1 for archives, or change only
 the container.
 
-- **Uses the whole cluster:** one conversion per node, with idle CPU only
+- **Uses the whole cluster:** one conversion per node, or several on large ones, with idle CPU only
 - **Careful with originals:** compares length, tracks and codecs before anything is
   replaced, and continues safely after a crash or a restarted node
 - **Shows first, converts later:** report mode lists what would happen and changes nothing
@@ -45,7 +45,7 @@ A `MediaLibrary` converts every new file in a folder. An `FFmpegJob` converts
 
 ## Quick start
 
-You need Kubernetes 1.34 or newer with amd64 or arm64 nodes that have 3 GiB of memory free, Helm, and
+You need Kubernetes 1.34 or newer with amd64 or arm64 nodes that have 2 GiB of memory free, Helm, and
 a share that all nodes can write to. Without a share, [try it on your own computer](config/local/README.md).
 
 **1. Connect the share.** ffkube uses a PersistentVolumeClaim named `media`. For NFS, fill in

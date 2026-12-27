@@ -6,6 +6,14 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
+## Unreleased
+
+- New, off by default: large nodes can run several conversions at the same time, with the label
+  `ffkube.io/max-conversions` on a node or `conversion.perNode` for all. Each one needs its own memory. See
+  [Several conversions on one node](docs/install.md#several-conversions-on-one-node)
+- Changed: a conversion reserves 2 GiB of memory by default instead of 3 GiB. The limit is still 8 GiB. For 4K, set
+  more in the profile, or `conversion.memory: 3Gi` for the old value
+
 ## 0.2.0
 
 Not tested yet: the new features below in a real cluster with a real NAS. The automatic tests cover them, on amd64 and

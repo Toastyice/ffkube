@@ -115,7 +115,8 @@ func container(name, image string, args []string, resources corev1.ResourceRequi
 	}
 }
 
-// job runs the containers of init one after the other, and then main.
+// job runs the containers of init one after the other, and then main. Where it may run is
+// decided last, see assign.
 func (o *Options) job(c conversion, scratch int64, init []corev1.Container, main corev1.Container) *batchv1.Job {
 	pod := corev1.PodSpec{
 		RestartPolicy:                corev1.RestartPolicyNever,
@@ -123,13 +124,6 @@ func (o *Options) job(c conversion, scratch int64, init []corev1.Container, main
 		ImagePullSecrets:             o.PullSecrets,
 		AutomountServiceAccountToken: ptr.To(false), // it parses untrusted files
 		EnableServiceLinks:           ptr.To(false),
-		// The hard guarantee for one conversion per node.
-		Affinity: &corev1.Affinity{NodeAffinity: o.nodeAffinity(), PodAntiAffinity: &corev1.PodAntiAffinity{
-			RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
-				LabelSelector: &metav1.LabelSelector{MatchLabels: encoderLabels()},
-				TopologyKey:   corev1.LabelHostname,
-			}},
-		}},
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot:   ptr.To(true),
 			RunAsUser:      ptr.To(o.RunAsUser),

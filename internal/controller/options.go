@@ -19,7 +19,6 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Toastyice/ffkube/api/v1alpha1"
 )
@@ -40,6 +39,9 @@ type Options struct {
 	// Nodes are the names of the nodes that convert. If empty, all nodes
 	// convert that accept normal pods. Taints usually exclude control planes.
 	Nodes []string
+	// PerNode is how many conversions a node runs at the same time, unless it has the
+	// label ffkube.io/max-conversions. 0 means 1.
+	PerNode int32
 
 	CPURequest    resource.Quantity
 	MemoryRequest resource.Quantity
@@ -138,24 +140,9 @@ func nodeUsable(n *corev1.Node) bool {
 
 // converting returns the nodes that were chosen for conversions.
 func (o *Options) converting(all []corev1.Node) []corev1.Node {
-	if len(o.Nodes) == 0 {
-		return all
-	}
-	return slices.DeleteFunc(all, func(n corev1.Node) bool { return !slices.Contains(o.Nodes, n.Name) })
-}
-
-// nodeAffinity tells the scheduler the same.
-func (o *Options) nodeAffinity() *corev1.NodeAffinity {
-	if len(o.Nodes) == 0 {
-		return nil
-	}
-	var terms []corev1.NodeSelectorTerm // one of them must match
-	for _, name := range o.Nodes {
-		terms = append(terms, corev1.NodeSelectorTerm{MatchFields: []corev1.NodeSelectorRequirement{{
-			Key: metav1.ObjectNameField, Operator: corev1.NodeSelectorOpIn, Values: []string{name},
-		}}})
-	}
-	return &corev1.NodeAffinity{RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: terms}}
+	return slices.DeleteFunc(all, func(n corev1.Node) bool {
+		return len(o.Nodes) > 0 && !slices.Contains(o.Nodes, n.Name) || o.maxConversions(&n) == 0
+	})
 }
 
 // reserved reports whether a taint keeps conversions away for good. Taints
@@ -219,11 +206,10 @@ func (o *Options) resourcesFor(p *v1alpha1.ResourcesSpec, sourceBytes int64) cor
 	return out
 }
 
-// fits reports whether a node is large enough. It does not know what other pods
-// on the node use; that is the scheduler's job.
-func fits(n *corev1.Node, needs corev1.ResourceList) bool {
+// fits does not know what the pods of others use; that is the scheduler's job.
+func fits(room, needs corev1.ResourceList) bool {
 	for name, need := range needs {
-		if has := n.Status.Allocatable[name]; has.Cmp(need) < 0 {
+		if has := room[name]; has.Cmp(need) < 0 {
 			return false
 		}
 	}
@@ -239,7 +225,7 @@ func noNodeFor(nodes []corev1.Node, needs corev1.ResourceList) string {
 		if reserved(&nodes[i]) {
 			continue
 		}
-		if fits(&nodes[i], needs) {
+		if fits(nodes[i].Status.Allocatable, needs) {
 			return ""
 		}
 		found = true
@@ -250,7 +236,7 @@ func noNodeFor(nodes []corev1.Node, needs corev1.ResourceList) string {
 		}
 	}
 	if !found {
-		return "no node accepts conversions, check --nodes and taints"
+		return "no node accepts conversions, check --nodes, taints and the label " + labelMaxConversions
 	}
 	inGiB := func(q resource.Quantity) string { return fmt.Sprintf("%.2f GiB", float64(q.Value())/gib) }
 	for _, kind := range []struct {

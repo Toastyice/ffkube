@@ -40,10 +40,10 @@ func run() error {
 		// Almost nothing, so that any node can start a conversion. Without a
 		// limit it still uses all idle cores, and gives way to other pods.
 		CPURequest:    resource.MustParse("100m"),
-		MemoryRequest: resource.MustParse("3Gi"),
+		MemoryRequest: resource.MustParse("2Gi"),
 		MemoryLimit:   resource.MustParse("8Gi"),
 	}
-	var retries int
+	var retries, perNode int
 	var nodes, moreClaims, metricsAddr, probeAddr string
 	flag.StringVar(&o.Namespace, "namespace", os.Getenv("POD_NAMESPACE"), "namespace to work in")
 	flag.StringVar(&o.MediaRoot, "media-root", "/media", "where the media share is mounted in this pod")
@@ -52,6 +52,7 @@ func run() error {
 	flag.StringVar(&o.ClaimsRoot, "claims-root", "/claims", "folder with the mounts of --more-claims")
 	flag.StringVar(&o.Image, "converter-image", "", "image for conversion jobs (default: the one that belongs to this pod's image)")
 	flag.StringVar(&nodes, "nodes", "", "names of the nodes that convert, separated by commas (default: every node that accepts normal pods)")
+	flag.IntVar(&perNode, "per-node", 1, "conversions that a node runs at the same time, unless it has the label ffkube.io/max-conversions")
 	flag.Var(quantity{&o.CPURequest}, "cpu", "CPU reserved for a conversion; it always uses idle cores beyond that")
 	flag.Var(quantity{&o.MemoryRequest}, "memory", "memory request of a conversion")
 	flag.Var(quantity{&o.MemoryLimit}, "memory-limit", "memory limit of a conversion")
@@ -67,11 +68,13 @@ func run() error {
 	flag.StringVar(&probeAddr, "probe-addr", ":8081", "address for health checks")
 	flag.Parse()
 
-	o.Retries = int32(retries)
+	o.Retries, o.PerNode = int32(retries), int32(perNode)
 	o.Nodes, o.MoreClaims = names(nodes), names(moreClaims)
 	switch {
 	case o.Namespace == "":
 		return fmt.Errorf("--namespace is required")
+	case perNode < 1 || perNode > 100:
+		return fmt.Errorf("--per-node must be between 1 and 100")
 	case retries < 0 || o.PollInterval <= 0 || o.JobDeadline < time.Second:
 		return fmt.Errorf("--retries, --poll-interval and --job-deadline must be positive")
 	}

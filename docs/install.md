@@ -89,7 +89,7 @@ For your own images or changes, `config/default` installs the same as the chart:
 
 ## Nodes, CPU and memory
 
-Every node that accepts normal pods converts, one file at a time. Control planes
+Every node that accepts normal pods converts, by default one file at a time. Control planes
 are normally tainted and stay free. To use only some nodes, name them with
 `conversion.nodes` in the chart, or `--nodes=worker-1,worker-3` in
 `config/default/deployment.yaml`.
@@ -98,6 +98,29 @@ A conversion uses all idle CPU cores and gives way when other pods need them. To
 reserve cores for it, set `--cpu`, or `conversion.cpu` in the chart.
 
 These settings are for all conversions. A profile can have [its own](profiles.md#cpu-and-memory).
+
+### Several conversions on one node
+
+One conversion often cannot use all cores of a large node. Such a node can run several. Give it a label:
+
+```sh
+kubectl label node big-1 ffkube.io/max-conversions=3
+```
+
+`conversion.perNode` in the chart, or `--per-node`, sets the number for all nodes without this label. The default is 1.
+The label 0 keeps conversions away from a node.
+
+- **Try it before you keep it.** It helps only if cores are idle while a conversion runs, see `kubectl top node`. If the
+  CPU is busy already, two conversions take twice as long each: in a test with 6 cores and x265 in 1080p, two at once took 14
+  seconds and one alone took 7.
+- **Memory counts for each conversion.** By default each one reserves 2 GiB and may use 8 GiB. Three can together use
+  24 GiB, and if the node has less, Kubernetes stops some of them. Set `conversion.memory` close to what one really needs:
+  only as many start as fit into the node with this value. 4K can need more than the default, so set
+  `resources.requests.memory` in [its profile](profiles.md#cpu-and-memory). The same is true for the local disk.
+- New conversions go to the node with the fewest. A file that needs more memory than is left on every node is not
+  forgotten: one node that is large enough gets no new files until there is room.
+- A lower number stops nothing that runs already.
+- The speed of a worker in the metrics and the dashboard is that of one conversion, so it goes down when several share it.
 
 ## Permissions
 

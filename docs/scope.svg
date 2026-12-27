@@ -46,7 +46,7 @@
 
   <rect class="box" x="24" y="174" width="712" height="58" rx="8"/>
   <text class="name" x="380" y="198" text-anchor="middle">One shared queue</text>
-  <text x="380" y="216" text-anchor="middle">One conversion per node. FFmpegJobs go first, then libraries by priority</text>
+  <text x="380" y="216" text-anchor="middle">One per node by default. FFmpegJobs go first, then libraries by priority</text>
 
   <path class="line" d="M258 232V272" marker-end="url(#arrow)"/>
   <path class="line" d="M624 232V272" marker-end="url(#arrow)"/>

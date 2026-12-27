@@ -19,7 +19,7 @@ var (
 	savedBytes = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ffkube_saved_bytes_total", Help: "Bytes saved by successful transcodes.",
 	}, []string{"library"})
-	// Frames divided by seconds is the speed of a worker. The label is not "node",
+	// Frames divided by seconds is the speed of one conversion on a worker. The label is not "node",
 	// because scraping often sets that to the node of the operator.
 	encodedFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ffkube_transcode_frames_total", Help: "Video frames encoded by successful transcodes.",

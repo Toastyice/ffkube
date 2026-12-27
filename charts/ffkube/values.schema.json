@@ -72,6 +72,11 @@
             "minLength": 1
           }
         },
+        "perNode": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
         "cpu": {
           "type": [
             "string",

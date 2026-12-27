@@ -26,7 +26,7 @@ import (
 	"github.com/Toastyice/ffkube/internal/profile"
 )
 
-// QueueReconciler starts as many Jobs as there are free nodes. All events
+// QueueReconciler starts as many Jobs as the nodes have places for. All events
 // lead to the same single request, so there is never more than one decision
 // at a time.
 type QueueReconciler struct {
@@ -76,7 +76,19 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		return ctrl.Result{}, err
 	}
 
-	free := freeNodes(converting, jobs.Items, pods.Items)
+	places, stuck := r.Options.places(converting, jobs.Items, pods.Items)
+	for _, j := range stuck {
+		// Its file goes back into the queue and gets another slot. If the Job has changed since,
+		// that change wakes the queue again.
+		err := r.Delete(ctx, j, client.PropagationPolicy(metav1.DeletePropagationForeground),
+			client.Preconditions{UID: &j.UID, ResourceVersion: &j.ResourceVersion})
+		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
+			continue
+		} else if err != nil {
+			return ctrl.Result{}, err
+		}
+		log.FromContext(ctx).Info("job put back, because no node takes it in its slot", "job", j.Name)
+	}
 	libraries := make(map[string]*v1alpha1.MediaLibrary, len(libs.Items))
 	for i := range libs.Items {
 		libraries[libs.Items[i].Name] = &libs.Items[i]
@@ -96,7 +108,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	}
 	r.Refused.keep(uids)
 
-	free, stopped, err := r.startFFmpegJobs(ctx, first, profiles, free, now)
+	stopped, err := r.startFFmpegJobs(ctx, first, profiles, places, now)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -104,7 +116,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		refused[""] = true // no library has this name
 	}
 	for _, t := range waiting {
-		if len(free) == 0 {
+		if !anyOpen(places) {
 			break
 		}
 		// The status of the library or the Transcode explains each of these.
@@ -129,11 +141,12 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		}
 		// A file that needs a larger node than those that are free does not
 		// hold up the others. One that fits nowhere never starts.
-		node := smallest(free, r.Options.defaultsFor(&prof.Spec).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests)
-		if node == nil {
+		needs := r.Options.defaultsFor(&prof.Spec).resourcesFor(&prof.Spec.Resources, t.Spec.SourceBytes).Requests
+		place := placeFor(places, needs)
+		if place == nil {
 			continue
 		}
-		if ok, err := r.start(ctx, t, lib, prof); errors.Is(err, errRefused) {
+		if ok, err := r.start(ctx, t, lib, prof, place); errors.Is(err, errRefused) {
 			log.FromContext(ctx).Info("job refused", "file", t.Spec.Source, "transcode", t.Name, "reason", err.Error())
 			r.Refused.add(t.UID, err, now)
 			refused[t.Spec.Library] = true
@@ -145,8 +158,8 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		}
 		started[resultOf(t, lib)] = true
 		running[lib.Name]++
-		// The scheduler may choose another node, but it is one of the free ones.
-		free = without(free, node)
+		// The scheduler may choose another node, but only one with this slot free.
+		place.take(place.slot(), needs)
 	}
 	if hasOrphan(jobs.Items, pods.Items) {
 		return ctrl.Result{RequeueAfter: orphanInterval}, nil
@@ -190,7 +203,7 @@ func hasOrphan(jobs []batchv1.Job, pods []corev1.Pod) bool {
 
 // start returns false if the entry has changed since the cache heard of it. That
 // change arrives as an event and wakes the queue again.
-func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof *v1alpha1.TranscodeProfile) (bool, error) {
+func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof *v1alpha1.TranscodeProfile, place *place) (bool, error) {
 	t := &v1alpha1.Transcode{}
 	if err := r.Live.Get(ctx, client.ObjectKeyFromObject(cached), t); err != nil {
 		return false, client.IgnoreNotFound(err)
@@ -202,7 +215,7 @@ func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode,
 	if err != nil {
 		return false, err
 	}
-	if err := r.create(ctx, t, job); err != nil {
+	if err := r.create(ctx, t, job, place); err != nil {
 		return false, err
 	}
 	log.FromContext(ctx).Info("started", "file", t.Spec.Source, "transcode", t.Name)
@@ -210,10 +223,9 @@ func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode,
 }
 
 // startFFmpegJobs goes first, because someone usually waits for these. The status of each
-// explains why it does not start. It returns the nodes that are left, and whether
-// Kubernetes refused a Job.
+// explains why it does not start. It returns whether Kubernetes refused a Job.
 func (r *QueueReconciler) startFFmpegJobs(ctx context.Context, ready []*v1alpha1.FFmpegJob, profiles map[string]*v1alpha1.TranscodeProfile,
-	free []*corev1.Node, now time.Time) (left []*corev1.Node, refused bool, err error) {
+	places []*place, now time.Time) (refused bool, err error) {
 	for _, j := range ready {
 		var prof *v1alpha1.TranscodeProfile
 		if ref := j.Spec.ProfileRef; ref != nil {
@@ -223,25 +235,26 @@ func (r *QueueReconciler) startFFmpegJobs(ctx context.Context, ready []*v1alpha1
 		if _, _, err := r.Options.share(j.Spec.Claim); err != nil || cannot || r.Refused.paused(j.UID, now) {
 			continue
 		}
-		node := smallest(free, r.Options.needs(j, prof, j.Status.SourceBytes).Requests)
-		if node == nil {
+		needs := r.Options.needs(j, prof, j.Status.SourceBytes).Requests
+		place := placeFor(places, needs)
+		if place == nil {
 			continue
 		}
-		if ok, err := r.startFFmpegJob(ctx, j, prof); errors.Is(err, errRefused) {
+		if ok, err := r.startFFmpegJob(ctx, j, prof, place); errors.Is(err, errRefused) {
 			log.FromContext(ctx).Info("job refused", "file", mainInput(&j.Spec), "ffmpegjob", j.Name, "reason", err.Error())
 			r.Refused.add(j.UID, err, now)
-			return free, true, nil // the next one follows soon, see refusedInterval
+			return true, nil // the next one follows soon, see refusedInterval
 		} else if err != nil {
-			return free, false, fmt.Errorf("start %s: %w", j.Name, err)
+			return false, fmt.Errorf("start %s: %w", j.Name, err)
 		} else if ok {
-			free = without(free, node)
+			place.take(place.slot(), needs)
 		}
 	}
-	return free, false, nil
+	return false, nil
 }
 
 // startFFmpegJob does the same as start for an FFmpegJob.
-func (r *QueueReconciler) startFFmpegJob(ctx context.Context, cached *v1alpha1.FFmpegJob, prof *v1alpha1.TranscodeProfile) (bool, error) {
+func (r *QueueReconciler) startFFmpegJob(ctx context.Context, cached *v1alpha1.FFmpegJob, prof *v1alpha1.TranscodeProfile, place *place) (bool, error) {
 	j := &v1alpha1.FFmpegJob{}
 	if err := r.Live.Get(ctx, client.ObjectKeyFromObject(cached), j); err != nil {
 		return false, client.IgnoreNotFound(err)
@@ -253,14 +266,15 @@ func (r *QueueReconciler) startFFmpegJob(ctx context.Context, cached *v1alpha1.F
 	if err != nil {
 		return false, err
 	}
-	if err := r.create(ctx, j, job); err != nil {
+	if err := r.create(ctx, j, job, place); err != nil {
 		return false, err
 	}
 	log.FromContext(ctx).Info("started", "file", mainInput(&j.Spec), "ffmpegjob", j.Name)
 	return true, nil
 }
 
-func (r *QueueReconciler) create(ctx context.Context, owner client.Object, job *batchv1.Job) error {
+func (r *QueueReconciler) create(ctx context.Context, owner client.Object, job *batchv1.Job, place *place) error {
+	r.Options.assign(job, place)
 	if err := controllerutil.SetControllerReference(owner, job, r.Scheme()); err != nil {
 		return err
 	}
@@ -270,57 +284,6 @@ func (r *QueueReconciler) create(ctx context.Context, owner client.Object, job *
 		return err
 	}
 	return nil
-}
-
-// freeNodes returns the usable nodes without a conversion, minus one for each
-// Job that has not been given a node yet.
-func freeNodes(nodes []corev1.Node, jobs []batchv1.Job, pods []corev1.Pod) []*corev1.Node {
-	busy := map[string]bool{}
-	placed := map[types.UID]bool{}
-	for _, p := range pods {
-		if p.Spec.NodeName == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
-		}
-		busy[p.Spec.NodeName] = true
-		for _, o := range p.OwnerReferences {
-			placed[o.UID] = true
-		}
-	}
-	var free []*corev1.Node
-	for i := range nodes {
-		if nodeUsable(&nodes[i]) && !busy[nodes[i].Name] {
-			free = append(free, &nodes[i])
-		}
-	}
-	for i := range jobs {
-		if jobFinished(&jobs[i]) != nil || placed[jobs[i].UID] {
-			continue
-		}
-		var needs corev1.ResourceList
-		if c := jobs[i].Spec.Template.Spec.Containers; len(c) > 0 {
-			needs = c[0].Resources.Requests
-		}
-		if n := smallest(free, needs); n != nil {
-			free = without(free, n)
-		} // else it waits for a busy node and cannot take one of these
-	}
-	return free
-}
-
-// smallest returns the smallest node that is large enough, or nil. Larger ones
-// stay free for files that need them.
-func smallest(nodes []*corev1.Node, needs corev1.ResourceList) *corev1.Node {
-	var best *corev1.Node
-	for _, n := range nodes {
-		if !fits(n, needs) {
-			continue
-		}
-		if best == nil || cmp.Or(n.Status.Allocatable.Memory().Cmp(*best.Status.Allocatable.Memory()),
-			n.Status.Allocatable.Cpu().Cmp(*best.Status.Allocatable.Cpu())) < 0 {
-			best = n
-		}
-	}
-	return best
 }
 
 // conversionsByLibrary counts the Jobs that are not finished, also those without a pod.
@@ -338,10 +301,6 @@ func conversionsByLibrary(jobs []batchv1.Job) map[string]int32 {
 // never must, because it is quick and somebody waits for it.
 func atLimit(spec *v1alpha1.MediaLibrarySpec, running int32) bool {
 	return spec.MaxConversions > 0 && running >= spec.MaxConversions && spec.Mode != v1alpha1.ModeReport
-}
-
-func without(nodes []*corev1.Node, n *corev1.Node) []*corev1.Node {
-	return slices.DeleteFunc(nodes, func(o *corev1.Node) bool { return o == n })
 }
 
 // candidates returns what may start, best first.

@@ -435,7 +435,7 @@ little quality. A file that already is what the profile makes is moved unchanged
 - Some files do not say how long they are: raw AAC, Ogg, WMA, W64, CAF, MP3 without a header, and WAV that a program wrote
   to a pipe. ffkube cannot notice if such a file was cut off. If they are copied slowly to the share, set
   [`minAge`](usage.md#which-files-are-picked-up) in the library.
-- **Every file gets a Job of its own**, one per node at a time. The conversion of a song takes seconds, and starting the
+- **Every file gets a Job of its own**, by default one per node at a time. The conversion of a song takes seconds, and starting the
   Job often as long. Thousands of songs therefore take many hours, so give such a library a low `priority`.
 
 [example-music.yaml](../profiles/example-music.yaml) is a complete profile.

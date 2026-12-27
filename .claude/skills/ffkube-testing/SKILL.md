@@ -29,7 +29,7 @@ reviews it reads Go fluently. So the tests are the main evidence that a change w
 
 If a rule can only be tested through the cluster, first try to move it into a
 plain function that takes lists and returns a decision, like `candidates` or
-`freeNodes`.
+`placeFor`.
 
 ## Rules
 

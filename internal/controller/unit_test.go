@@ -269,8 +269,14 @@ func TestFreeNodes(t *testing.T) {
 			[]corev1.Pod{pod("a", "large", corev1.PodRunning)}, "small middle"},
 	} {
 		var names []string
-		for _, n := range freeNodes(tc.nodes, tc.jobs, tc.pods) {
-			names = append(names, n.Name)
+		all, stuck := (&Options{}).places(tc.nodes, tc.jobs, tc.pods)
+		for _, p := range all {
+			if p.open() {
+				names = append(names, p.node.Name)
+			}
+		}
+		if len(stuck) > 0 {
+			t.Errorf("%s: %d stuck", tc.name, len(stuck))
 		}
 		if got := strings.Join(names, " "); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
@@ -477,12 +483,16 @@ func TestOverlappingLibraries(t *testing.T) {
 func TestConverting(t *testing.T) {
 	all := []corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "a"}}, {ObjectMeta: metav1.ObjectMeta{Name: "b"}}, {ObjectMeta: metav1.ObjectMeta{Name: "c"}}}
 	o := Options{}
-	if got := o.converting(slices.Clone(all)); len(got) != 3 || o.nodeAffinity() != nil {
-		t.Errorf("without a choice: %d nodes, %v", len(got), o.nodeAffinity())
+	if got := o.converting(slices.Clone(all)); len(got) != 3 {
+		t.Errorf("without a choice: %d nodes", len(got))
 	}
 	o.Nodes = []string{"a", "c", "typo"}
 	if got := o.converting(slices.Clone(all)); len(got) != 2 || got[0].Name != "a" || got[1].Name != "c" {
 		t.Errorf("got %v", got)
+	}
+	all[2].Labels = map[string]string{labelMaxConversions: "0"}
+	if got := o.converting(slices.Clone(all)); len(got) != 1 || got[0].Name != "a" {
+		t.Errorf("a node with the limit 0 converts: %v", got)
 	}
 }
 

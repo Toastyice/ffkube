@@ -58,7 +58,7 @@ kubectl delete ffmpegjob NAME                       # stop it
 
 - **The original stays where it is.** ffmpeg reads it through a read-only mount. The result is checked like
   that of a library, and never overwrites a file.
-- It takes the next free node, before all waiting files of libraries, and ignores their `schedule`.
+- It takes the next free place on a node, before all waiting files of libraries, and ignores their `schedule`.
   A running conversion is not interrupted.
 - The result has the name of the input, with the extension of the profile's container. A file that a
   `skip` rule matches is copied unchanged.

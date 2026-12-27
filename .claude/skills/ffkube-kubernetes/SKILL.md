@@ -168,6 +168,12 @@ because `ffkube-converter` also reads profiles without an API server. Change bot
   account token in the conversion pod, and the media share read-only for the
   operator.
 
+## Slots
+
+`places.go` decides how many conversions a node takes. The queue (`places`, `placeFor`) and the scheduler (`assign`)
+must count the same way; change both together and run `TestPlaces` and `TestSeveralPerNode`. Every Job goes
+through `QueueReconciler.create`, which calls `assign`. A Job from another path would have no limit.
+
 ## Claims and schedule
 
 - A library uses the operator's own claim or, with `spec.claim`, one of `--more-claims`

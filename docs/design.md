@@ -4,7 +4,7 @@ How ffkube works, and why. For use, see [installation](install.md) and [usage](u
 
 ## Goals
 
-- One Kubernetes Job per file, and at most one conversion per node.
+- One Kubernetes Job per file, and by default one conversion per node.
 - Never remove an original before its replacement is verified.
 - Configuration in Git, a visible queue in `kubectl`, no database.
 
@@ -16,7 +16,7 @@ all nodes busy.
 ## Overview
 
 ```
-in/ ──scan──> operator ──creates──> Transcode ──creates──> Job (max 1 per node)
+in/ ──scan──> operator ──creates──> Transcode ──creates──> Job (1 per node)
                                                             │
      probe → plan → encode to node disk → verify → original to trash → publish to out/
 ```
@@ -44,12 +44,31 @@ time, so that a repeated scan cannot queue the same file twice. Successful ones
 expire. **Failed ones do not**, or the next scan would try the same broken file
 again, forever.
 
-## One conversion per node
+## Conversions per node
 
-1. The operator creates a Job only when a ready, schedulable node is free. The
+The limit is 1, unless `--per-node` or the label `ffkube.io/max-conversions` of a node says otherwise.
+
+1. The operator creates a Job only when a ready, schedulable node has a place free. The
    queue therefore stays in `Transcode` objects, not in a pile of pending pods.
-2. Each pod has a required anti-affinity rule against other conversions, so the
-   scheduler refuses a second one even if the operator has a bug.
+2. Each conversion on a node has its own slot: 0, 1 and so on. The pod has the slot as a label,
+   and a required anti-affinity rule against others with the same one. A node affinity rule allows
+   only nodes whose limit is above the slot. So the scheduler refuses one too many even if the operator
+   has a bug. The scheduler has no rule that counts pods, which is why there are slots.
+
+The queue chooses the node with the fewest conversions, and the pod prefers that one. It is only a wish, because the
+scheduler also knows what other pods use.
+
+If a node with three slots is drained, its third conversion could wait for ever for another node with so many. If
+a slot is free nowhere, but another one is, the operator removes the waiting Job. The file goes back into the
+queue and gets a new slot. Its attempts are counted from the start.
+The same happens to a waiting Job if `--per-node` has changed, because the rules in a Job cannot be changed.
+
+A Job of version 0.2.0 or older has no slot. It refuses every other conversion on its node, and the queue
+treats the node as full until it ends.
+
+Each conversion gets as many threads as if it were alone. In a test with 6 cores and two x265 encodes in 1080p, 6
+threads each took 13.9 and 14.1 seconds, and 3 threads each 14.6 both times, with 10% less memory. Fewer threads would
+also slow down the last file on a node that is otherwise idle.
 
 All libraries share the nodes. The highest priority goes first, then the oldest
 file. A running conversion is never interrupted for another one. A library that has reached its
@@ -66,8 +85,10 @@ has the result. A failed Job stays with its log.
 A profile can ask for more CPU and memory than some nodes have. The queue then
 compares each file with the free nodes and counts on the smallest one that is large
 enough. So a file that waits for the only large node does not hold up the
-others. It knows the size of a node, but not what other pods use; the scheduler
-decides that. A file that is too large for every node gets no Job, and its
+others. If a node is large enough, but other conversions use too much of it, it gets no new
+ones until the file fits. Otherwise small files would always be quicker to take the room. Only one
+node waits like this for all files that it is large enough for. The queue knows the size of a node and what
+conversions request, but not what other pods use; the scheduler decides that. A file that is too large for every node gets no Job, and its
 status says why.
 
 Kubernetes can also refuse a Job, because of a quota, a policy or a webhook. The status of

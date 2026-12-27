@@ -48,6 +48,7 @@ spec:
             {{- with .nodes }}
             - {{ printf "--nodes=%s" (join "," .) | quote }}
             {{- end }}
+            - --per-node={{ int (default 1 .perNode) }} # missing after an upgrade with --reuse-values
             - {{ printf "--cpu=%v" .cpu | quote }}
             - {{ printf "--memory=%s" .memory | quote }}
             - {{ printf "--memory-limit=%s" .memoryLimit | quote }}
