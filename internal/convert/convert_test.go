@@ -28,7 +28,12 @@ import (
 // Clips shared by all tests, 6 seconds each.
 var animeClip, gameplayClip, hevcClip string
 
-func TestMain(m *testing.M) { os.Exit(setup(m)) }
+func TestMain(m *testing.M) {
+	if os.Getenv(blockEnv) != "" {
+		blockedMain()
+	}
+	os.Exit(setup(m))
+}
 
 func setup(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "clips-")

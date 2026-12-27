@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -50,7 +52,7 @@ func (r *FFmpegJobReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	j.Status.File = shortName(j.Spec.Inputs.File)
+	j.Status.File = shortName(mainInput(&j.Spec))
 	if !equality.Semantic.DeepEqual(before.Status, j.Status) {
 		if err := r.Status().Patch(ctx, &j, client.MergeFrom(before)); err != nil {
 			return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -117,14 +119,9 @@ func (r *FFmpegJobReconciler) prepare(ctx context.Context, j *v1alpha1.FFmpegJob
 	if err := checkFFmpegJob(j, libs.Items); err != nil {
 		return err.Error(), nil
 	}
-	var prof v1alpha1.TranscodeProfile
-	if err := r.Get(ctx, client.ObjectKey{Namespace: j.Namespace, Name: j.Spec.ProfileRef.Name}, &prof); apierrors.IsNotFound(err) {
-		return fmt.Sprintf("profile %s does not exist", j.Spec.ProfileRef.Name), nil
-	} else if err != nil {
-		return "", err
-	}
-	if err := profile.Prepare(&prof.Spec); err != nil {
-		return fmt.Sprintf("profile %s: %v", prof.Name, err), nil
+	prof, problem, err := r.checkMode(ctx, j)
+	if err != nil || problem != "" {
+		return problem, err
 	}
 	if r.shares == nil {
 		r.shares = map[string]*shareScan{}
@@ -132,21 +129,51 @@ func (r *FFmpegJobReconciler) prepare(ctx context.Context, j *v1alpha1.FFmpegJob
 	if r.shares[claim] == nil {
 		r.shares[claim] = &shareScan{}
 	}
-	file, problem, err := findFile(ctx, r.shares[claim], root, j.Spec.Inputs.File)
-	if err != nil || problem != "" {
-		return problem, err
+	var bytes int64
+	var modTime time.Time
+	for _, name := range slices.Sorted(maps.Keys(j.Spec.Inputs)) {
+		file, problem, err := findFile(ctx, r.shares[claim], root, string(j.Spec.Inputs[name]))
+		if err != nil || problem != "" {
+			return problem, err
+		}
+		if bytes += file.Size; file.ModTime.After(modTime) {
+			modTime = file.ModTime
+		}
 	}
 	var nodes corev1.NodeList
 	if err := r.List(ctx, &nodes, client.UnsafeDisableDeepCopy); err != nil {
 		return "", err
 	}
-	needs := r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, file.Size).Requests
+	needs := r.Options.needs(j, prof, bytes).Requests
 	if none := noNodeFor(r.Options.converting(nodes.Items), needs); none != "" {
 		return none, nil
 	}
 	// Kubernetes stores whole seconds.
-	j.Status.SourceBytes, j.Status.SourceModTime = file.Size, new(metav1.NewTime(file.ModTime.Truncate(time.Second)))
+	j.Status.SourceBytes, j.Status.SourceModTime = bytes, new(metav1.NewTime(modTime.Truncate(time.Second)))
 	return r.Refused.reason(j.UID), nil
+}
+
+// checkMode returns the profile, or nil if there are args instead.
+func (r *FFmpegJobReconciler) checkMode(ctx context.Context, j *v1alpha1.FFmpegJob) (prof *v1alpha1.TranscodeProfile, problem string, err error) {
+	if j.Spec.ProfileRef == nil {
+		if !r.Options.AllowArgs {
+			return nil, errNoArgs.Error(), nil
+		}
+		if _, err := fillIn(j.Spec.Args, j.Spec.Inputs); err != nil {
+			return nil, err.Error(), nil
+		}
+		return nil, "", nil
+	}
+	prof = &v1alpha1.TranscodeProfile{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: j.Namespace, Name: j.Spec.ProfileRef.Name}, prof); apierrors.IsNotFound(err) {
+		return nil, fmt.Sprintf("profile %s does not exist", j.Spec.ProfileRef.Name), nil
+	} else if err != nil {
+		return nil, "", err
+	}
+	if err := profile.Prepare(&prof.Spec); err != nil {
+		return nil, fmt.Sprintf("profile %s: %v", prof.Name, err), nil
+	}
+	return prof, "", nil
 }
 
 // expire removes the Job of a success. The FFmpegJob itself stays until someone deletes
@@ -192,10 +219,14 @@ func (r *FFmpegJobReconciler) announce(before, now *v1alpha1.FFmpegJob) {
 	switch now.Status.Phase {
 	case v1alpha1.PhaseSucceeded:
 		observeFFmpegJobFinished(&now.Status.TranscodeStatus)
-		r.Events.Eventf(now, nil, corev1.EventTypeNormal, "Succeeded", "Convert", "%s", describeSuccess(now.Spec.Inputs.File, now.Status.SourceBytes, &now.Status.TranscodeStatus))
+		bytes := now.Status.SourceBytes
+		if now.Spec.ProfileRef == nil {
+			bytes = 0 // a clip or a picture says nothing about saved space
+		}
+		r.Events.Eventf(now, nil, corev1.EventTypeNormal, "Succeeded", "Convert", "%s", describeSuccess(mainInput(&now.Spec), bytes, &now.Status.TranscodeStatus))
 	case v1alpha1.PhaseFailed:
 		observeFFmpegJobFinished(&now.Status.TranscodeStatus)
-		r.Events.Eventf(now, nil, corev1.EventTypeWarning, "Failed", "Convert", "%s: %.500s", now.Spec.Inputs.File, now.Status.Message)
+		r.Events.Eventf(now, nil, corev1.EventTypeWarning, "Failed", "Convert", "%s: %.500s", mainInput(&now.Spec), now.Status.Message)
 	}
 }
 

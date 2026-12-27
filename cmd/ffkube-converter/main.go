@@ -27,8 +27,14 @@ func usage(fs *flag.FlagSet) {
   ffkube-converter --profile FILE --dry-run --input DIR --output DIR SOURCE
   ffkube-converter --profile FILE --input DIR --output DIR --staging DIR --trash DIR SOURCE
 
+  ffkube-converter run --scratch DIR [--input NAME=FILE]... [--output DIR --staging DIR] -- FFMPEG-ARGUMENTS
+  ffkube-converter publish --scratch DIR --output DIR --staging DIR
+
 SOURCE is a file inside --input. Its path below --input is kept in --output.
 The four folders must be on the same filesystem and must not overlap.
+
+"run" starts ffmpeg in an empty folder below --scratch, without access to the network, and "publish" moves
+all files that it left there to --output. Both have their own --help.
 
 After an interruption, run the same command again to finish the job.
 
@@ -44,7 +50,12 @@ Flags:
 // longer than Kubernetes repeats a Job, by default 48 hours.
 const recordsFor = 7 * 24 * time.Hour
 
-func main() { os.Exit(run(os.Args[1:])) }
+func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "run" || os.Args[1] == "publish") {
+		os.Exit(runCommand(os.Args[1], os.Args[2:]))
+	}
+	os.Exit(run(os.Args[1:]))
+}
 
 func run(args []string) int {
 	fs := flag.NewFlagSet("ffkube-converter", flag.ContinueOnError)

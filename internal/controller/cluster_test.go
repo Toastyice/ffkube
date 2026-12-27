@@ -131,9 +131,11 @@ type cluster struct {
 	opts  *Options
 }
 
-func startCluster(t *testing.T, ns string) *cluster { return start(t, ns, false) }
+func startCluster(t *testing.T, ns string, change ...func(*Options)) *cluster {
+	return start(t, ns, false, change...)
+}
 
-func start(t *testing.T, ns string, program bool) *cluster {
+func start(t *testing.T, ns string, program bool, change ...func(*Options)) *cluster {
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is not set, use make test")
@@ -154,6 +156,9 @@ func start(t *testing.T, ns string, program bool) *cluster {
 		CPURequest: resource.MustParse("5"), MemoryRequest: resource.MustParse("3Gi"), MemoryLimit: resource.MustParse("8Gi"),
 		RunAsUser: 1000, RunAsGroup: 1000, Retries: 1, JobDeadline: time.Hour, KeepSucceeded: time.Hour,
 		PollInterval: 500 * time.Millisecond, HTTP: &http.Client{Transport: progressStub{}},
+	}
+	for _, f := range change {
+		f(c.opts)
 	}
 	c.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns,
 		Labels: map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}}})

@@ -73,8 +73,9 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          FFmpegJob converts one file, once. The original stays where it is. It goes ahead of all
-          files of libraries that still wait, but does not interrupt a running conversion.
+          FFmpegJob converts files once, with a profile or with ffmpeg arguments of your own. The
+          originals stay where they are. It goes ahead of all files of libraries that still
+          wait, but does not interrupt a running conversion.
         properties:
           apiVersion:
             description: |-
@@ -96,6 +97,18 @@ spec:
           spec:
             description: FFmpegJobSpec paths are relative to the media share.
             properties:
+              args:
+                description: |-
+                  Args are arguments for ffmpeg, instead of a profile. The operator must allow them.
+                  $(inputs.NAME) stands for an input. ffmpeg runs in an empty folder and without
+                  access to the network. All files that it leaves in this folder go to outputPath.
+                  Nothing checks whether they are complete or play.
+                items:
+                  maxLength: 16384
+                  type: string
+                maxItems: 500
+                minItems: 1
+                type: array
               claim:
                 description: |-
                   Claim is the PersistentVolumeClaim of the media share. Without it, this is the claim
@@ -104,18 +117,26 @@ spec:
                 pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
                 type: string
               inputs:
-                properties:
-                  file:
-                    description: File to convert. It is only read.
-                    minLength: 1
-                    type: string
-                required:
-                - file
+                additionalProperties:
+                  maxLength: 4096
+                  minLength: 1
+                  type: string
+                description: |-
+                  Inputs are the files to read. A profile converts the one with the name file. With
+                  args there can be more, with names of your choice.
+                maxProperties: 20
+                minProperties: 1
                 type: object
+                x-kubernetes-validations:
+                - message: names of inputs have at most 32 lower case letters, digits
+                    and hyphens
+                  rule: self.all(name, name.matches('^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$'))
               outputPath:
                 description: |-
-                  OutputPath is the folder for the result. The file gets the name of the input, with
-                  the extension of the profile's container. An existing file is never overwritten.
+                  OutputPath is the folder for the result. With a profile, the file gets the name of
+                  the input, with the extension of the profile's container. An existing file is
+                  never overwritten.
+                maxLength: 4096
                 minLength: 1
                 type: string
               profileRef:
@@ -126,11 +147,93 @@ spec:
                 required:
                 - name
                 type: object
+              resources:
+                description: |-
+                  Resources are like those of a profile, for args. Without scratch, the results
+                  can have about twice the size of all inputs plus 1 GiB. A change counts from the
+                  next start, such as a retry.
+                properties:
+                  limits:
+                    description: |-
+                      Limits are the most it may use. Without a CPU limit it uses all idle cores.
+                      Above the memory limit it is stopped.
+                    properties:
+                      cpu:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      memory:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                    type: object
+                    x-kubernetes-validations:
+                    - message: cpu must be more than 0
+                      rule: '!has(self.cpu) || sign(quantity(string(self.cpu))) >
+                        0'
+                    - message: memory must be at least 256Mi; is the unit missing?
+                      rule: '!has(self.memory) || quantity(string(self.memory)).compareTo(quantity(''256Mi''))
+                        >= 0'
+                  requests:
+                    description: |-
+                      Requests are kept free for the conversion. A file waits until a node of
+                      this size has no other conversion.
+                    properties:
+                      cpu:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      memory:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                    type: object
+                    x-kubernetes-validations:
+                    - message: cpu must be more than 0
+                      rule: '!has(self.cpu) || sign(quantity(string(self.cpu))) >
+                        0'
+                    - message: memory must be at least 256Mi; is the unit missing?
+                      rule: '!has(self.memory) || quantity(string(self.memory)).compareTo(quantity(''256Mi''))
+                        >= 0'
+                  scratch:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      Scratch is the local disk for the result of one file, until it is checked
+                      and copied to the share. Only workers with this much convert the file, and
+                      a result that would need more is refused. Unset, it follows from the size of
+                      each source. ffv1 and prores need it, because their results can be many times
+                      larger than the source.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
+                x-kubernetes-validations:
+                - message: scratch must be at least 1Gi; is the unit missing?
+                  rule: '!has(self.scratch) || quantity(string(self.scratch)).compareTo(quantity(''1Gi''))
+                    >= 0'
+                - message: requests.cpu must not be higher than limits.cpu
+                  rule: '!has(self.requests) || !has(self.limits) || !has(self.requests.cpu)
+                    || !has(self.limits.cpu) || quantity(string(self.requests.cpu)).compareTo(quantity(string(self.limits.cpu)))
+                    <= 0'
+                - message: requests.memory must not be higher than limits.memory
+                  rule: '!has(self.requests) || !has(self.limits) || !has(self.requests.memory)
+                    || !has(self.limits.memory) || quantity(string(self.requests.memory)).compareTo(quantity(string(self.limits.memory)))
+                    <= 0'
               stagingPath:
                 default: .ffkube-staging
                 description: |-
-                  StagingPath holds the finished file until it is published. It must be on the
+                  StagingPath holds finished files until they are published. It must be on the
                   same filesystem as outputPath. Several FFmpegJobs can share it.
+                maxLength: 4096
                 minLength: 1
                 type: string
               suspend:
@@ -139,21 +242,31 @@ spec:
             required:
             - inputs
             - outputPath
-            - profileRef
             type: object
             x-kubernetes-validations:
-            - message: only suspend can be changed; delete the FFmpegJob and create
-                it again
-              rule: has(self.claim) == has(oldSelf.claim) && (!has(self.claim) ||
-                self.claim == oldSelf.claim) && self.inputs == oldSelf.inputs && self.outputPath
-                == oldSelf.outputPath && self.stagingPath == oldSelf.stagingPath &&
-                self.profileRef == oldSelf.profileRef
+            - message: only suspend and resources can be changed; delete the FFmpegJob
+                and create it again
+              rule: self.inputs == oldSelf.inputs && self.outputPath == oldSelf.outputPath
+                && self.stagingPath == oldSelf.stagingPath && has(self.claim) == has(oldSelf.claim)
+                && (!has(self.claim) || self.claim == oldSelf.claim) && has(self.profileRef)
+                == has(oldSelf.profileRef) && (!has(self.profileRef) || self.profileRef
+                == oldSelf.profileRef) && has(self.args) == has(oldSelf.args) && (!has(self.args)
+                || self.args == oldSelf.args)
+            - message: set either profileRef or args
+              rule: has(self.profileRef) != has(self.args)
+            - message: with profileRef, inputs has only file
+              rule: '!has(self.profileRef) || (size(self.inputs) == 1 && ''file''
+                in self.inputs)'
+            - message: resources is only for args; a profile has its own
+              rule: '!has(self.resources) || has(self.args)'
+            - message: args starts after the word ffmpeg
+              rule: '!has(self.args) || self.args[0] != ''ffmpeg'''
           status:
             properties:
               action:
                 description: |-
-                  Action is converted, moved or resumed. In a report it is convert, move
-                  or refuse.
+                  Action is converted, moved or resumed, or created for the args of an FFmpegJob.
+                  In a report it is convert, move or refuse.
                 type: string
               averageFps:
                 description: AverageFPS is the encoding speed in frames per second.
@@ -224,8 +337,9 @@ spec:
                 type: integer
               sourceBytes:
                 description: |-
-                  SourceBytes and SourceModTime are the version of the file that is converted. They
-                  are set once everything is ready for a start.
+                  SourceBytes and SourceModTime are the version of the file that is converted. With
+                  several inputs, they are the sum and the latest one. They are set once everything
+                  is ready for a start.
                 format: int64
                 type: integer
               sourceModTime:

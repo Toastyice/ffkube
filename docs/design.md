@@ -26,7 +26,7 @@ in/ ──scan──> operator ──creates──> Transcode ──creates─�
 | `TranscodeProfile` | how to convert | you |
 | `MediaLibrary` | which folders, which profile | you |
 | `Transcode` | one file, with progress and result | the operator |
-| `FFmpegJob` | one file, once, without a library | you |
+| `FFmpegJob` | one conversion, once, without a library | you |
 
 There are two programs in two images. The **operator** scans folders, manages the
 queue and creates Jobs; it mounts the share read-only. The **converter** runs in
@@ -165,7 +165,8 @@ names and the time code as extra tracks, which the check of the result accepts.
 
 Each encoder gets its own block in the profile: `x265:`, `svtav1:`, `x264:` or `vp9:`. Quality numbers mean
 different things in different encoders, so a shared `crf` field would invite mistakes.
-There is no field for extra ffmpeg arguments, because it would bypass the checks.
+A profile has no field for extra ffmpeg arguments, because it would bypass the checks before an original
+is moved. Only an `FFmpegJob` takes arguments, because it never touches the original.
 
 Options that only one encoder has, such as `aqMode`, are typed fields in its block.
 ffmpeg only warns about an x265 option it does not know, and x265 silently ignores
@@ -251,6 +252,25 @@ use another, 5.1 with side instead of rear speakers, and the encoder then stops.
 names the new arrangement, which keeps every channel. It also limits the volume when
 channels are mixed. ffmpeg does that only for some codecs, and up to 2.4 times full
 volume came out of a loud 5.1 track.
+
+### Arguments of a user
+
+ffkube does not search the arguments of an `FFmpegJob` for anything dangerous. ffmpeg has dozens of network protocols, and
+an address can be in an option, a filter, a list or a playlist. `-protocol_whitelist` is no protection
+either, because the arguments can set it again. So the limits are outside of ffmpeg:
+
+- The converter installs a seccomp filter for itself and then starts ffmpeg, which inherits it and cannot remove it.
+  It refuses `socket`, `io_uring_setup`, which could open sockets unseen, and the system calls of other
+  architectures. If the filter cannot be installed, ffmpeg does not start. The progress still works, because its socket
+  is opened before. Kubernetes cannot do this with a setting that works everywhere: a NetworkPolicy has no
+  effect in clusters whose network does not support it, and a seccomp profile must be a file on each node.
+- ffmpeg runs in an init container that mounts the share read-only. Then a container without ffmpeg copies the files to
+  staging and publishes them. It follows no links, or ffmpeg could make it read something else.
+- ffmpeg reports the size of its first file only, and nothing for pictures. So the converter measures the folder every
+  second, to stop before Kubernetes removes the pod and starts again.
+
+Each input is mounted with the whole share and not alone with `subPath`. Kubernetes creates a missing `subPath` as a folder,
+so a file that disappears at the wrong moment would become a folder on the share.
 
 ## Code
 

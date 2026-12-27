@@ -157,14 +157,14 @@ func TestChartInstallsTheSame(t *testing.T) {
 func TestChartValues(t *testing.T) {
 	t.Parallel()
 	got, problem := helm(t, "--set=image.tag=v9,converterImage=x/y:1,media.claim=films,media.moreClaims={nas2,nas3.x},conversion.nodes={a,b},conversion.cpu=2,conversion.memory=1Gi,"+
-		"conversion.memoryLimit=2Gi,conversion.runAsUser=4000000,conversion.runAsGroup=7,conversion.retries=0,conversion.jobDeadline=90m,conversion.keepSucceeded=1h30m,"+
+		"conversion.memoryLimit=2Gi,conversion.runAsUser=4000000,conversion.runAsGroup=7,conversion.retries=0,conversion.jobDeadline=90m,conversion.keepSucceeded=1h30m,conversion.allowArgs=true,"+
 		"priorityClass.create=false,priorityClass.name=low,imagePullSecrets[0].name=login,podAnnotations.a=b,nodeSelector.c=d,tolerations[0].key=e")
 	if problem != "" {
 		t.Fatal(problem)
 	}
 	args := operatorArgs(t, got["Deployment/ffkube"])
 	want := []string{"--media-claim=films", "--more-claims=nas2,nas3.x", "--priority-class=low", "--converter-image=x/y:1", "--run-as-user=4000000", "--run-as-group=7", "--nodes=a,b",
-		"--cpu=2", "--memory=1Gi", "--memory-limit=2Gi", "--retries=0", "--job-deadline=90m", "--keep-succeeded=1h30m"}
+		"--cpu=2", "--memory=1Gi", "--memory-limit=2Gi", "--retries=0", "--job-deadline=90m", "--keep-succeeded=1h30m", "--allow-args"}
 	if !slices.Equal(args, want) {
 		t.Errorf("got  %q\nwant %q", args, want)
 	}
@@ -172,6 +172,12 @@ func TestChartValues(t *testing.T) {
 	out, _ := exec.Command(buildOperator(t), append(args, "--namespace=")...).CombinedOutput()
 	if !strings.Contains(string(out), "--namespace is required") {
 		t.Errorf("the operator does not accept the options: %s", out)
+	}
+	policy := got["NetworkPolicy/ffkube-args"]
+	pods, _, _ := unstructured.NestedStringMap(policy.Object, "spec", "podSelector", "matchLabels")
+	kinds, _, _ := unstructured.NestedStringSlice(policy.Object, "spec", "policyTypes")
+	if _, rules, _ := unstructured.NestedSlice(policy.Object, "spec", "egress"); rules || pods[labelArgs] != "true" || len(pods) != 1 || !slices.Equal(kinds, []string{"Egress"}) {
+		t.Errorf("the NetworkPolicy does not block the pods with args: %v", policy.Object)
 	}
 	for name := range got {
 		if strings.HasPrefix(name, "PriorityClass/") {
@@ -191,7 +197,7 @@ func TestChartValues(t *testing.T) {
 		t.Errorf("%d CRDs, want 4", crds)
 	}
 
-	for _, typo := range []string{"conversion.node={a}", "conversion.jobDeadline=2d", "media.claim=", "media.moreClaims={a,a}", "conversion.runAsUser=0"} {
+	for _, typo := range []string{"conversion.node={a}", "conversion.jobDeadline=2d", "media.claim=", "media.moreClaims={a,a}", "conversion.runAsUser=0", "conversion.allowArgs=2"} {
 		if _, problem := helm(t, "--set="+typo); problem == "" {
 			t.Errorf("%s was accepted", typo)
 		}

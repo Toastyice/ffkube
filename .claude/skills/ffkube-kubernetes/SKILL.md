@@ -18,6 +18,10 @@ for the test that belongs to the change.
 | `TranscodeReconciler` | one Transcode, its Job and pod | deletes Job, expired `Transcode` | `Transcode` |
 | `FFmpegJobReconciler` | one FFmpegJob, its file, Job and pod | deletes Job, never the `FFmpegJob` | `FFmpegJob` |
 
+An `FFmpegJob` with `args` has two containers, see `commandJob`: `ffmpeg` (init, share read-only, no network) and `convert`
+(publishes). Never give the first one write access to the share, and never start ffmpeg before `convert.BlockNetwork`.
+Kubernetes calls the pod pending while the first one runs, see `ffmpegRuns`.
+
 Keep one writer per status. Two writers overwrite each other, and because
 patches here are merge patches, nothing reports it. If the queue knows
 something the user should see, put the check in a plain function and call it

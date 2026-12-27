@@ -55,9 +55,9 @@ type conversion struct {
 	name, namespace string
 	labels          map[string]string
 	claim           string
-	profile         *v1alpha1.TranscodeProfile
-	args            []string // folders and what to do with the original
-	source          string   // in the pod
+	profile         *v1alpha1.TranscodeProfile // or nil, see commandJob
+	args            []string                   // folders and what to do with the original
+	source          string                     // in the pod
 	sourceBytes     int64
 	sourceModTime   time.Time
 	mounts          []corev1.VolumeMount // of the volume "media"
@@ -91,6 +91,32 @@ func (o *Options) conversionJob(c conversion) (*batchv1.Job, error) {
 		args[i] = escape(args[i])
 	}
 
+	main := container(containerName, o.Image, args, o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, c.sourceBytes), c.mounts)
+	main.Env = append(main.Env, corev1.EnvVar{Name: profileEnv, Value: escape(string(profileJSON))})
+	return o.job(c, volume, nil, main), nil
+}
+
+// container returns one that writes nowhere but to its mounts. All args must be escaped.
+func container(name, image string, args []string, resources corev1.ResourceRequirements, mounts []corev1.VolumeMount) corev1.Container {
+	return corev1.Container{
+		Name:      name,
+		Image:     image,
+		Command:   []string{"ffkube-converter"},
+		Args:      args,
+		Env:       []corev1.EnvVar{{Name: "TMPDIR", Value: scratchMount}},
+		Ports:     []corev1.ContainerPort{{Name: "progress", ContainerPort: convert.ProgressPort}},
+		Resources: resources,
+		SecurityContext: &corev1.SecurityContext{
+			AllowPrivilegeEscalation: ptr.To(false),
+			ReadOnlyRootFilesystem:   ptr.To(true),
+			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+		},
+		VolumeMounts: append(mounts, corev1.VolumeMount{Name: "scratch", MountPath: scratchMount}),
+	}
+}
+
+// job runs the containers of init one after the other, and then main.
+func (o *Options) job(c conversion, scratch int64, init []corev1.Container, main corev1.Container) *batchv1.Job {
 	pod := corev1.PodSpec{
 		RestartPolicy:                corev1.RestartPolicyNever,
 		PriorityClassName:            o.PriorityClass,
@@ -111,29 +137,13 @@ func (o *Options) conversionJob(c conversion) (*batchv1.Job, error) {
 			FSGroup:        nil, // would rewrite ownership on the share
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 		},
-		Containers: []corev1.Container{{
-			Name:    containerName,
-			Image:   o.Image,
-			Command: []string{"ffkube-converter"},
-			Args:    args,
-			Env: []corev1.EnvVar{
-				{Name: profileEnv, Value: escape(string(profileJSON))},
-				{Name: "TMPDIR", Value: scratchMount},
-			},
-			Ports:     []corev1.ContainerPort{{Name: "progress", ContainerPort: convert.ProgressPort}},
-			Resources: o.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, c.sourceBytes),
-			SecurityContext: &corev1.SecurityContext{
-				AllowPrivilegeEscalation: ptr.To(false),
-				ReadOnlyRootFilesystem:   ptr.To(true),
-				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-			},
-			VolumeMounts: append(c.mounts, corev1.VolumeMount{Name: "scratch", MountPath: scratchMount}),
-		}},
+		InitContainers: init,
+		Containers:     []corev1.Container{main},
 		Volumes: []corev1.Volume{
 			{Name: "media", VolumeSource: corev1.VolumeSource{
 				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: c.claim}}},
 			{Name: "scratch", VolumeSource: corev1.VolumeSource{
-				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(volume, resource.BinarySI)}}},
+				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(scratch, resource.BinarySI)}}},
 		},
 	}
 
@@ -143,28 +153,33 @@ func (o *Options) conversionJob(c conversion) (*batchv1.Job, error) {
 			BackoffLimit:          ptr.To(o.Retries),
 			ActiveDeadlineSeconds: ptr.To(int64(o.JobDeadline.Seconds())),
 			PodReplacementPolicy:  ptr.To(batchv1.Failed), // never two pods for one file
-			PodFailurePolicy: &batchv1.PodFailurePolicy{Rules: []batchv1.PodFailurePolicyRule{
-				{
-					Action: batchv1.PodFailurePolicyActionFailJob,
-					OnExitCodes: &batchv1.PodFailurePolicyOnExitCodesRequirement{
-						ContainerName: ptr.To(containerName),
-						Operator:      batchv1.PodFailurePolicyOnExitCodesOpIn,
-						Values:        []int32{convert.ExitPermanent, convert.ExitUsage}, // Kubernetes wants them in order
-					},
-				},
-				{ // a drained node says nothing about the file
-					Action: batchv1.PodFailurePolicyActionIgnore,
-					OnPodConditions: []batchv1.PodFailurePolicyOnPodConditionsPattern{{
-						Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue,
-					}},
-				},
-			}},
+			PodFailurePolicy:      &batchv1.PodFailurePolicy{Rules: failureRules(init, main)},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: c.labels},
 				Spec:       pod,
 			},
 		},
-	}, nil
+	}
+}
+
+func failureRules(init []corev1.Container, main corev1.Container) []batchv1.PodFailurePolicyRule {
+	var rules []batchv1.PodFailurePolicyRule
+	for _, c := range append(init, main) {
+		rules = append(rules, batchv1.PodFailurePolicyRule{
+			Action: batchv1.PodFailurePolicyActionFailJob,
+			OnExitCodes: &batchv1.PodFailurePolicyOnExitCodesRequirement{
+				ContainerName: ptr.To(c.Name),
+				Operator:      batchv1.PodFailurePolicyOnExitCodesOpIn,
+				Values:        []int32{convert.ExitPermanent, convert.ExitUsage}, // Kubernetes wants them in order
+			},
+		})
+	}
+	return append(rules, batchv1.PodFailurePolicyRule{ // a drained node says nothing about the file
+		Action: batchv1.PodFailurePolicyActionIgnore,
+		OnPodConditions: []batchv1.PodFailurePolicyOnPodConditionsPattern{{
+			Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue,
+		}},
+	})
 }
 
 // escape stops Kubernetes from expanding $(NAME) inside file names.

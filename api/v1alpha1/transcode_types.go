@@ -83,8 +83,8 @@ type TranscodeStatus struct {
 
 	TranscodeProgress `json:",inline"`
 
-	// Action is converted, moved or resumed. In a report it is convert, move
-	// or refuse.
+	// Action is converted, moved or resumed, or created for the args of an FFmpegJob.
+	// In a report it is convert, move or refuse.
 	Action string `json:"action,omitempty"`
 	// Output is relative to the library's output folder.
 	Output string `json:"output,omitempty"`

@@ -58,6 +58,7 @@ func run() error {
 	flag.StringVar(&o.PriorityClass, "priority-class", "", "PriorityClass of conversions")
 	flag.Int64Var(&o.RunAsUser, "run-as-user", 1000, "user ID of conversions; needs write access to the share")
 	flag.Int64Var(&o.RunAsGroup, "run-as-group", 1000, "group ID of conversions")
+	flag.BoolVar(&o.AllowArgs, "allow-args", false, "let FFmpegJobs run ffmpeg with any arguments, without access to the network")
 	flag.IntVar(&retries, "retries", 2, "retries after failures that may be temporary")
 	flag.DurationVar(&o.JobDeadline, "job-deadline", 48*time.Hour, "longest time for one file, including retries")
 	flag.DurationVar(&o.KeepSucceeded, "keep-succeeded", 7*24*time.Hour, "how long finished Transcodes stay visible")

@@ -37,6 +37,10 @@ conversion:
   jobDeadline: 48h
   # How long finished Transcodes stay visible.
   keepSucceeded: 168h
+  # Lets everyone who can create an FFmpegJob run ffmpeg with any arguments. It has no access to
+  # the network and cannot change the share, but can read all of it. See "Your own ffmpeg
+  # arguments" in docs/usage.md.
+  allowArgs: false
 
 # Lets conversions give way to everything else.
 priorityClass:

@@ -48,6 +48,9 @@ type Options struct {
 	RunAsUser     int64
 	RunAsGroup    int64
 
+	// AllowArgs lets FFmpegJobs run ffmpeg with any arguments.
+	AllowArgs bool
+
 	Retries     int32
 	JobDeadline time.Duration
 	// KeepSucceeded is how long finished Transcodes stay visible.
@@ -63,8 +66,10 @@ const (
 	labelRole    = v1alpha1.Group + "/role"
 	roleEncoder  = "encoder"
 	labelMode    = v1alpha1.Group + "/mode" // of the library when the Job was created
+	labelArgs    = v1alpha1.Group + "/args" // the pod runs arguments of a user; for the NetworkPolicy in the chart
 
 	containerName = "convert"
+	ffmpegName    = "ffmpeg" // runs before it, only for arguments of a user
 	mediaMount    = "/media"
 	inputMount    = "/input" // of an FFmpegJob; the same share, read-only
 	scratchMount  = "/scratch"

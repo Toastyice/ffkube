@@ -27,12 +27,16 @@ import (
 	"github.com/Toastyice/ffkube/internal/profile"
 )
 
+func fileInput(path string) map[string]v1alpha1.SharePath {
+	return map[string]v1alpha1.SharePath{"file": v1alpha1.SharePath(path)}
+}
+
 // readyJob is an FFmpegJob whose file was found.
 func readyJob(name string) *v1alpha1.FFmpegJob {
 	return &v1alpha1.FFmpegJob{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "n", UID: types.UID("uid-" + name)},
-		Spec: v1alpha1.FFmpegJobSpec{Inputs: v1alpha1.FFmpegJobInputs{File: "in/film.mkv"}, OutputPath: "out", StagingPath: ".staging",
-			ProfileRef: v1alpha1.ProfileRef{Name: "p"}},
+		Spec: v1alpha1.FFmpegJobSpec{Inputs: fileInput("in/film.mkv"), OutputPath: "out", StagingPath: ".staging",
+			ProfileRef: &v1alpha1.ProfileRef{Name: "p"}},
 		Status: v1alpha1.FFmpegJobStatus{TranscodeStatus: v1alpha1.TranscodeStatus{Phase: v1alpha1.PhasePending},
 			SourceBytes: 1, SourceModTime: new(metav1.NewTime(time.Unix(1e9, 0)))},
 	}
@@ -48,14 +52,14 @@ func TestCheckFFmpegJob(t *testing.T) {
 	}{
 		{"own folders", func(*v1alpha1.FFmpegJobSpec) {}, ""},
 		{"next to the input", func(s *v1alpha1.FFmpegJobSpec) { s.OutputPath = "in" }, ""},
-		{"file at the top", func(s *v1alpha1.FFmpegJobSpec) { s.Inputs.File = "film.mkv" }, ""},
+		{"file at the top", func(s *v1alpha1.FFmpegJobSpec) { s.Inputs = fileInput("film.mkv") }, ""},
 		{"into the output of a library", func(s *v1alpha1.FFmpegJobSpec) { s.OutputPath = "lib/out" }, ""},
 		{"above a library", func(s *v1alpha1.FFmpegJobSpec) { s.OutputPath = "lib" }, ""},
 		{"staging of a library", func(s *v1alpha1.FFmpegJobSpec) { s.StagingPath = "lib/.staging/" }, ""},
 		{"trash on another share", func(s *v1alpha1.FFmpegJobSpec) { s.OutputPath, s.Claim = "lib/.trash", "nas2" }, ""},
 
-		{"input outside", func(s *v1alpha1.FFmpegJobSpec) { s.Inputs.File = "../film.mkv" }, "inputs.file"},
-		{"absolute input", func(s *v1alpha1.FFmpegJobSpec) { s.Inputs.File = "/etc/passwd" }, "inputs.file"},
+		{"input outside", func(s *v1alpha1.FFmpegJobSpec) { s.Inputs = fileInput("../film.mkv") }, "inputs.file"},
+		{"absolute input", func(s *v1alpha1.FFmpegJobSpec) { s.Inputs = fileInput("/etc/passwd") }, "inputs.file"},
 		{"output outside", func(s *v1alpha1.FFmpegJobSpec) { s.OutputPath = "a/../../b" }, "outputPath"},
 		{"the whole share", func(s *v1alpha1.FFmpegJobSpec) { s.OutputPath = "./" }, "outputPath"},
 		{"staging in the output", func(s *v1alpha1.FFmpegJobSpec) { s.StagingPath = "out/x" }, "overlap"},
@@ -180,7 +184,7 @@ func TestConverterAcceptsTheFFmpegJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := readyJob("x")
-	j.Spec.Inputs.File, j.Status.SourceBytes, j.Status.SourceModTime = "in/"+filepath.Base(source), 0, new(metav1.NewTime(st.ModTime()))
+	j.Spec.Inputs, j.Status.SourceBytes, j.Status.SourceModTime = fileInput("in/"+filepath.Base(source)), 0, new(metav1.NewTime(st.ModTime()))
 	job, err := newFFmpegJob(&Options{}, j, prof)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +228,7 @@ func TestFFmpegJob(t *testing.T) {
 
 	job := func() *v1alpha1.FFmpegJob {
 		return &v1alpha1.FFmpegJob{ObjectMeta: metav1.ObjectMeta{Name: "film", Namespace: c.ns}, Spec: v1alpha1.FFmpegJobSpec{
-			Inputs: v1alpha1.FFmpegJobInputs{File: "movies/film.mkv"}, OutputPath: "converted", ProfileRef: v1alpha1.ProfileRef{Name: profiles.Items[0].Name}}}
+			Inputs: fileInput("movies/film.mkv"), OutputPath: "converted", ProfileRef: &v1alpha1.ProfileRef{Name: profiles.Items[0].Name}}}
 	}
 	get := func() *v1alpha1.FFmpegJob {
 		var j v1alpha1.FFmpegJob

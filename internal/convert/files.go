@@ -133,14 +133,18 @@ type job struct {
 	lock    *os.File
 }
 
+// jobKey is the name of the staging folder.
+func jobKey(source, id string) string {
+	if id != "" {
+		source += "\x00" + id // no path contains this
+	}
+	sum := sha256.Sum256([]byte(source))
+	return hex.EncodeToString(sum[:8])
+}
+
 func openJob(f Folders, source, id string) (*job, error) {
 	source = filepath.Clean(source)
-	name := source
-	if id != "" {
-		name += "\x00" + id // no path contains this
-	}
-	sum := sha256.Sum256([]byte(name))
-	key := hex.EncodeToString(sum[:8])
+	key := jobKey(source, id)
 	j := &job{folders: f, source: source, id: id, key: key, dir: filepath.Join(f.Staging, key)}
 	var err error
 	if j.lock, err = lockFile(j.dir + ".lock"); err != nil {
@@ -251,7 +255,7 @@ func (j *job) move(st *state) error {
 	return j.finish(st)
 }
 
-func (j *job) save(st *state) error {
+func (j *job) save(st any) error {
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err

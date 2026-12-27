@@ -210,16 +210,20 @@ func (r *QueueReconciler) start(ctx context.Context, cached *v1alpha1.Transcode,
 func (r *QueueReconciler) startFFmpegJobs(ctx context.Context, ready []*v1alpha1.FFmpegJob, profiles map[string]*v1alpha1.TranscodeProfile,
 	free []*corev1.Node, now time.Time) (left []*corev1.Node, refused bool, err error) {
 	for _, j := range ready {
-		prof := profiles[j.Spec.ProfileRef.Name]
-		if _, _, err := r.Options.share(j.Spec.Claim); err != nil || prof == nil || r.Refused.paused(j.UID, now) {
+		var prof *v1alpha1.TranscodeProfile
+		if ref := j.Spec.ProfileRef; ref != nil {
+			prof = profiles[ref.Name]
+		}
+		cannot := prof == nil && (j.Spec.ProfileRef != nil || !r.Options.AllowArgs)
+		if _, _, err := r.Options.share(j.Spec.Claim); err != nil || cannot || r.Refused.paused(j.UID, now) {
 			continue
 		}
-		node := smallest(free, r.Options.defaultsFor(&prof.Spec.Video).resourcesFor(&prof.Spec.Resources, j.Status.SourceBytes).Requests)
+		node := smallest(free, r.Options.needs(j, prof, j.Status.SourceBytes).Requests)
 		if node == nil {
 			continue
 		}
 		if ok, err := r.startFFmpegJob(ctx, j, prof); errors.Is(err, errRefused) {
-			log.FromContext(ctx).Info("job refused", "file", j.Spec.Inputs.File, "ffmpegjob", j.Name, "reason", err.Error())
+			log.FromContext(ctx).Info("job refused", "file", mainInput(&j.Spec), "ffmpegjob", j.Name, "reason", err.Error())
 			r.Refused.add(j.UID, err, now)
 			return free, true, nil // the next one follows soon, see refusedInterval
 		} else if err != nil {
@@ -247,7 +251,7 @@ func (r *QueueReconciler) startFFmpegJob(ctx context.Context, cached *v1alpha1.F
 	if err := r.create(ctx, j, job); err != nil {
 		return false, err
 	}
-	log.FromContext(ctx).Info("started", "file", j.Spec.Inputs.File, "ffmpegjob", j.Name)
+	log.FromContext(ctx).Info("started", "file", mainInput(&j.Spec), "ffmpegjob", j.Name)
 	return true, nil
 }
 

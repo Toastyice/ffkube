@@ -39,7 +39,7 @@ var (
 
 // Permanent reports whether retrying the same file is pointless.
 func Permanent(err error) bool {
-	for _, target := range []error{ErrBadInput, ErrVerify, ErrExists, ErrGone, ErrReplaced, ErrTooLarge, plan.ErrUnsupported, media.ErrUnreadable} {
+	for _, target := range []error{ErrBadInput, ErrVerify, ErrExists, ErrGone, ErrReplaced, ErrTooLarge, ErrCommand, plan.ErrUnsupported, media.ErrUnreadable} {
 		if errors.Is(err, target) {
 			return true
 		}
@@ -57,6 +57,8 @@ type Converter struct {
 	ScratchLimit int64
 	// Progress is called at every new stage and while encoding. Optional.
 	Progress func(Progress)
+
+	dir string // where ffmpeg runs, if it matters
 }
 
 type Request struct {
@@ -78,7 +80,7 @@ type Request struct {
 }
 
 type Result struct {
-	Action       string  `json:"action"` // converted, moved or resumed
+	Action       string  `json:"action"` // converted, moved, resumed, or created by a Command
 	Source       string  `json:"source"`
 	Output       string  `json:"output"`
 	Trash        string  `json:"trash,omitempty"`

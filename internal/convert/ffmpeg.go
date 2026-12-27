@@ -100,10 +100,11 @@ var level = regexp.MustCompile(`(^|\] )\[(warning|error|fatal|panic)\] `)
 func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, video media.Track, room int64) ([]string, error) {
 	c.logCommand(stage, args)
 	cmd := exec.CommandContext(ctx, c.FFmpeg, args...)
+	cmd.Dir = c.dir
 	// SVT-AV1 writes its settings to the messages unless told to print only errors.
 	cmd.Env = append(os.Environ(), "SVT_LOG=1")
 	// Give ffmpeg a chance to stop cleanly, then kill it.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.Cancel = func() error { return cmd.Process.Signal(stopSignal(ctx)) }
 	cmd.WaitDelay = 10 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -175,6 +176,13 @@ func (c *Converter) runFFmpeg(ctx context.Context, stage string, args []string, 
 		return nil, fmt.Errorf("%w: %s", errComplaint, complaint)
 	}
 	return warnings, nil
+}
+
+func stopSignal(ctx context.Context) os.Signal {
+	if errors.Is(context.Cause(ctx), ErrTooLarge) {
+		return os.Kill // finishing the file would write even more
+	}
+	return syscall.SIGTERM
 }
 
 func (c *Converter) logCommand(stage string, args []string) {

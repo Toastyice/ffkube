@@ -1,0 +1,14 @@
+{{- if .Values.conversion.allowArgs }}
+# A second lock for ffmpeg with arguments of a user, in clusters whose network supports it. The
+# first one is in the converter and works everywhere.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ffkube.name" . }}-args
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ffkube.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { ffkube.io/args: "true" }
+  policyTypes: [Egress] # and no rule that allows any
+{{- end }}

@@ -31,7 +31,8 @@ it too, but the next scan queues the file again; suspend it to cancel for good.
 
 ## One file, once
 
-An `FFmpegJob` converts a single file with a [profile](profiles.md), without a library. Use it to try a
+An `FFmpegJob` converts a single file with a [profile](profiles.md), or with [your own ffmpeg
+arguments](#your-own-ffmpeg-arguments), without a library. Use it to try a
 profile on one film, or from a script:
 
 ```yaml
@@ -62,10 +63,54 @@ kubectl delete ffmpegjob NAME                       # stop it
   `skip` rule matches is copied unchanged.
 - Start it when the file is complete. Unlike a library, it does not wait until a file stops changing.
 - It stays after a success until you delete it. If it is in Git, it does not run again.
-- To change anything but `suspend`, delete it and create it again.
+- To change anything but `suspend` and `resources`, delete it and create it again.
 - Finished files wait in `.ffkube-staging` at the top of the share. If `outputPath` is on another
   filesystem, set `stagingPath` to a folder there.
 - The [metrics, dashboard and alert](#statistics-and-metrics) count it apart from the libraries.
+
+### Your own ffmpeg arguments
+
+For what no profile can do, such as a clip, still pictures or another subtitle track, give `args` in place of `profileRef`.
+This is off until you set `conversion.allowArgs: true` in the chart, or `--allow-args` for the operator.
+
+```yaml
+apiVersion: ffkube.io/v1alpha1
+kind: FFmpegJob
+metadata:
+  name: film-with-subtitles
+  namespace: ffkube
+spec:
+  inputs:                     # names of your choice
+    film: movies/film.mkv
+    subs: movies/film.de.srt
+  outputPath: converted
+  args: [-i, $(inputs.film), -i, $(inputs.subs), -map, "0", -map, "1", -c, copy, film.mkv]
+  resources:                  # optional, as in a profile
+    scratch: 20Gi
+```
+
+- `args` is what follows the word `ffmpeg`. No shell reads it, so there are no quotes, pipes or `*`.
+- `$(inputs.NAME)` stands for the path of an input, also inside a filter such as `subtitles=$(inputs.subs)`.
+- ffmpeg runs in an empty folder. **All files that it leaves there** are the result and go to `outputPath`, so
+  give them plain names such as `film.mkv` or `still-%03d.png`. If one of the names is taken there, none is published.
+- **Nobody checks the result.** ffkube notices if ffmpeg fails, writes nothing or cannot read an input to the end, but not
+  if a track is missing. `kubectl get` shows the speed, but no percentage.
+- If ffmpeg refuses the arguments, it is not tried again. A job without an end, such as with `-stream_loop -1`, runs until
+  it needs more than `scratch` or for `conversion.jobDeadline`.
+- Without `scratch`, the results can have twice the size of the inputs plus 1 GiB. Pictures and uncompressed video
+  often need more.
+
+What the arguments cannot do, whatever they are:
+
+| | Because |
+|---|---|
+| reach the internet or your network | ffmpeg may not open any socket. The converter gives up this right before it starts ffmpeg, and stops if it cannot. The chart also adds a NetworkPolicy, which only some cluster networks enforce |
+| change or delete a file on the share | ffmpeg sees the share read-only. A second container without ffmpeg publishes the result |
+| use Kubernetes | the pod has no credentials |
+| fill the node | `scratch`, the memory limit and the deadline end it |
+
+They **can read every file on the share**, also through a playlist that names other files, and copy it to the output. So
+allow `args` only if everyone who may create an `FFmpegJob` may see the whole share.
 
 ## See what would happen first
 

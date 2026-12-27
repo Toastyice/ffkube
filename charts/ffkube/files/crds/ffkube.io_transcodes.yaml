@@ -134,8 +134,8 @@ spec:
             properties:
               action:
                 description: |-
-                  Action is converted, moved or resumed. In a report it is convert, move
-                  or refuse.
+                  Action is converted, moved or resumed, or created for the args of an FFmpegJob.
+                  In a report it is convert, move or refuse.
                 type: string
               averageFps:
                 description: AverageFPS is the encoding speed in frames per second.

@@ -54,6 +54,9 @@ spec:
             - --retries={{ int .retries }}
             - {{ printf "--job-deadline=%s" .jobDeadline | quote }}
             - {{ printf "--keep-succeeded=%s" .keepSucceeded | quote }}
+            {{- if .allowArgs }}
+            - --allow-args
+            {{- end }}
             {{- end }}
           env:
             - name: POD_NAMESPACE

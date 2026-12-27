@@ -14,6 +14,8 @@ What you need:
   need [much more](profiles.md#local-disk).
 - If you use network policies: the operator must reach port 8080 of the conversion pods, or no progress is shown.
   Everything in the cluster can read it there. It has only the stage, percent and speed, no file names.
+  With `conversion.allowArgs`, the chart adds one that blocks all outgoing connections of pods with
+  [your own arguments](usage.md#your-own-ffmpeg-arguments).
 
 To try ffkube on your own computer first, without a share, see
 [config/local](../config/local/README.md).

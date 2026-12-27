@@ -267,7 +267,7 @@ func (o *Options) follow(ctx context.Context, live client.Reader, st *v1alpha1.T
 	if st.Node != pod.Spec.NodeName {
 		st.Node, st.TranscodeProgress = pod.Spec.NodeName, v1alpha1.TranscodeProgress{}
 	}
-	if pod.Status.Phase == corev1.PodPending {
+	if pod.Status.Phase == corev1.PodPending && !ffmpegRuns(pod) {
 		st.Message = waitingFor(pod)
 		return nil
 	}
@@ -312,8 +312,16 @@ func shownProgress(p convert.Progress) v1alpha1.TranscodeProgress {
 	return out
 }
 
+// ffmpegRuns reports whether the first container of a commandJob is at work. Kubernetes
+// calls such a pod pending.
+func ffmpegRuns(pod *corev1.Pod) bool {
+	return slices.ContainsFunc(pod.Status.InitContainerStatuses, func(c corev1.ContainerStatus) bool {
+		return c.Name == ffmpegName && c.State.Running != nil
+	})
+}
+
 func waitingFor(pod *corev1.Pod) string {
-	for _, c := range pod.Status.ContainerStatuses {
+	for _, c := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
 		if w := c.State.Waiting; w != nil && w.Message != "" {
 			return w.Reason + ": " + w.Message
 		}
@@ -426,8 +434,8 @@ func readReport(pod *corev1.Pod) convert.Report {
 	if pod == nil {
 		return rep
 	}
-	for _, c := range pod.Status.ContainerStatuses {
-		if c.Name != containerName || c.State.Terminated == nil {
+	for _, c := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
+		if c.Name != containerName && c.Name != ffmpegName || c.State.Terminated == nil {
 			continue
 		}
 		if json.Unmarshal([]byte(c.State.Terminated.Message), &rep) != nil {
@@ -436,7 +444,10 @@ func readReport(pod *corev1.Pod) convert.Report {
 		if rep.Error == "" && rep.Result == nil && c.State.Terminated.ExitCode != 0 {
 			rep.Error = fmt.Sprintf("the container ended with %s, exit code %d", c.State.Terminated.Reason, c.State.Terminated.ExitCode)
 			if c.State.Terminated.Reason == "OOMKilled" {
-				rep.Error += "; it needs a higher resources.limits.memory in the profile"
+				rep.Error += "; it needs a higher resources.limits.memory"
+				if c.Name == containerName {
+					rep.Error += " in the profile"
+				}
 			} else if c.State.Terminated.ExitCode == convert.ExitCrash {
 				rep.Error += "; the converter crashed, its log shows where"
 			}
@@ -525,6 +536,9 @@ func (r *TranscodeReconciler) announce(before, now *v1alpha1.Transcode) {
 func describeSuccess(source string, bytes int64, st *v1alpha1.TranscodeStatus) string {
 	if st.OutputBytes == 0 { // the result could not be read
 		return fmt.Sprintf("%s: %s", source, st.Message)
+	}
+	if bytes == 0 { // the result is not a version of the source
+		return fmt.Sprintf("%s: %s %s", source, st.Action, st.Output)
 	}
 	return fmt.Sprintf("%s: %s, %s", source, st.Action, convert.SizeChange(bytes, st.OutputBytes))
 }
