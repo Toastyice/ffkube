@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,90 @@ func TestAPIProblemIsNotARefusal(t *testing.T) {
 		if m := q.Refused.reason("a-bad"); m != "" {
 			t.Errorf("%v: noted as %q", problem, m)
 		}
+	}
+}
+
+func TestMaxConversions(t *testing.T) {
+	job := func(name, library string, change func(*batchv1.Job)) *batchv1.Job {
+		j := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "n", Labels: encoderLabels()}}
+		if library != "" {
+			j.Labels[labelLibrary] = library
+		}
+		if change != nil {
+			change(j)
+		}
+		return j
+	}
+	finished := func(j *batchv1.Job) {
+		j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	}
+	report := func(j *batchv1.Job) { j.Labels[labelMode] = string(v1alpha1.ModeReport) }
+	for _, tc := range []struct {
+		name  string
+		limit int32
+		mode  v1alpha1.LibraryMode
+		jobs  []*batchv1.Job
+		want  string // what starts; the library a goes first
+	}{
+		{"no limit", 0, "", nil, "a-1 a-2 a-3 b-1"},
+		{"one", 1, "", nil, "a-1 b-1"},
+		{"two", 2, "", nil, "a-1 a-2 b-1"},
+		{"one is running", 2, "", []*batchv1.Job{job("x", "a", nil)}, "a-1 b-1"},
+		{"more are running than now allowed", 1, "", []*batchv1.Job{job("x", "a", nil), job("y", "a", nil)}, "b-1"},
+		{"finished ones do not count", 1, "", []*batchv1.Job{job("x", "a", finished)}, "a-1 b-1"},
+		{"reports do not count", 1, "", []*batchv1.Job{job("x", "a", report)}, "a-1 b-1"},
+		{"other libraries do not count", 1, "", []*batchv1.Job{job("x", "b", nil), job("y", "", nil)}, "a-1 b-1"},
+		{"reports are not limited", 1, v1alpha1.ModeReport, []*batchv1.Job{job("x", "a", nil)}, "a-1 a-2 a-3 b-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q, _ := queueWith(t, nil)
+			change := func(name string, f func(*v1alpha1.MediaLibrary)) {
+				lib := &v1alpha1.MediaLibrary{}
+				if err := q.Get(t.Context(), client.ObjectKey{Namespace: "n", Name: name}, lib); err != nil {
+					t.Fatal(err)
+				}
+				f(lib)
+				if err := q.Update(t.Context(), lib); err != nil {
+					t.Fatal(err)
+				}
+			}
+			change("a", func(l *v1alpha1.MediaLibrary) { l.Spec.MaxConversions, l.Spec.Mode = tc.limit, tc.mode })
+			var before []string
+			create := func(o client.Object) {
+				t.Helper()
+				if err := q.Create(t.Context(), o); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range []string{"a-bad", "a-good", "b-other"} {
+				if err := q.Delete(t.Context(), &v1alpha1.Transcode{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "n"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range []string{"a-1", "a-2", "a-3", "b-1"} {
+				tr := waitingEntry()
+				tr.Name, tr.UID = name, types.UID(name)
+				tr.Spec.Library, tr.Spec.Source, _ = strings.Cut(name, "-")
+				create(tr)
+			}
+			for i := range 6 { // more than enough
+				create(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("more%d", i)}, Status: corev1.NodeStatus{
+					Allocatable: large, Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}})
+			}
+			for _, j := range tc.jobs {
+				before = append(before, j.Name)
+				create(j.DeepCopy())
+			}
+			for range 2 { // the second pass must not start more
+				if _, err := q.Reconcile(t.Context(), ctrl.Request{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			started := slices.DeleteFunc(strings.Fields(jobNames(t, q.Client)), func(n string) bool { return slices.Contains(before, n) })
+			if got := strings.Join(started, " "); got != tc.want {
+				t.Errorf("started %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Toastyice/ffkube/api/v1alpha1"
+	"github.com/Toastyice/ffkube/internal/convert"
 )
 
 func TestSchedule(t *testing.T) {
@@ -76,6 +77,53 @@ func TestSchedule(t *testing.T) {
 	if open, err := mayStart(&v1alpha1.MediaLibrarySpec{}, time.Now()); !open || err != nil {
 		t.Errorf("without a schedule: %v, %v", open, err)
 	}
+}
+
+func TestMaxConversionsInCluster(t *testing.T) {
+	t.Parallel()
+	c := startCluster(t, "limit")
+	c.must(os.MkdirAll(filepath.Join(c.media, "anime/in"), 0o755))
+	c.library("anime", 10)
+	key := client.ObjectKey{Namespace: c.ns, Name: "anime"}
+	set := func(n int32) error {
+		var lib v1alpha1.MediaLibrary
+		c.must(c.Get(c.ctx, key, &lib))
+		patch := client.MergeFrom(lib.DeepCopy())
+		lib.Spec.MaxConversions = n
+		return c.Patch(c.ctx, &lib, patch)
+	}
+	says := func(message string, want bool) {
+		t.Helper()
+		c.eventually(message, func() (bool, string) {
+			var lib v1alpha1.MediaLibrary
+			c.must(c.Get(c.ctx, key, &lib))
+			r := meta.FindStatusCondition(lib.Status.Conditions, v1alpha1.ConditionReady)
+			return r != nil && r.Status == metav1.ConditionTrue && strings.Contains(r.Message, message) == want, fmt.Sprintf("%+v", r)
+		})
+	}
+	if err := set(-1); err == nil {
+		t.Error("-1 was accepted")
+	}
+	c.must(set(1))
+	for i := 1; i <= 3; i++ {
+		c.file(fmt.Sprintf("anime/in/ep%d.mkv", i), time.Duration(100-i)*time.Hour)
+	}
+	c.wantPhases("ep1.mkv=Running ep2.mkv=Pending ep3.mkv=Pending")
+	says("1 running and maxConversions is 1", true)
+
+	t.Log("the free nodes are for others, also with a lower priority")
+	c.file("gameplay/in/game.mp4", time.Hour)
+	c.library("gameplay", 0)
+	c.wantPhases("ep1.mkv=Running ep2.mkv=Pending ep3.mkv=Pending game.mp4=Running")
+
+	t.Log("the next one starts when the first ends")
+	c.end(c.pod("ep1.mkv"), 0, convert.Report{Result: &convert.Result{Action: "converted", Output: "ep1.mkv"}})
+	c.wantPhases("ep1.mkv=Succeeded ep2.mkv=Running ep3.mkv=Pending game.mp4=Running")
+
+	t.Log("without the limit, the last one starts, too")
+	c.must(set(0))
+	c.wantPhases("ep1.mkv=Succeeded ep2.mkv=Running ep3.mkv=Running game.mp4=Running")
+	says("maxConversions", false)
 }
 
 func TestScheduleInCluster(t *testing.T) {

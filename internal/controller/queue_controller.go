@@ -81,6 +81,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	for i := range libs.Items {
 		libraries[libs.Items[i].Name] = &libs.Items[i]
 	}
+	running := conversionsByLibrary(jobs.Items)
 	started := map[string]bool{} // by result
 	refused := map[string]bool{} // by library
 	now := time.Now()
@@ -118,6 +119,9 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		if ok, err := mayStart(&lib.Spec, now); err != nil || !ok {
 			continue
 		}
+		if atLimit(&lib.Spec, running[lib.Name]) {
+			continue
+		}
 		// A quota refuses every file. One try per library and pass is enough to
 		// reach the next file, without a request for each of thousands.
 		if refused[t.Spec.Library] || r.Refused.paused(t.UID, now) {
@@ -140,6 +144,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 			continue
 		}
 		started[resultOf(t, lib)] = true
+		running[lib.Name]++
 		// The scheduler may choose another node, but it is one of the free ones.
 		free = without(free, node)
 	}
@@ -316,6 +321,23 @@ func smallest(nodes []*corev1.Node, needs corev1.ResourceList) *corev1.Node {
 		}
 	}
 	return best
+}
+
+// conversionsByLibrary counts the Jobs that are not finished, also those without a pod.
+func conversionsByLibrary(jobs []batchv1.Job) map[string]int32 {
+	out := map[string]int32{}
+	for i := range jobs {
+		if jobFinished(&jobs[i]) == nil && !isReport(&jobs[i]) {
+			out[jobs[i].Labels[labelLibrary]]++ // FFmpegJobs have no library
+		}
+	}
+	return out
+}
+
+// atLimit reports whether a library must wait until one of its conversions ends. A report
+// never must, because it is quick and somebody waits for it.
+func atLimit(spec *v1alpha1.MediaLibrarySpec, running int32) bool {
+	return spec.MaxConversions > 0 && running >= spec.MaxConversions && spec.Mode != v1alpha1.ModeReport
 }
 
 func without(nodes []*corev1.Node, n *corev1.Node) []*corev1.Node {

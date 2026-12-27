@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -136,12 +137,20 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if err := r.queue(ctx, lib, found.files); err != nil {
 		return "", "", err
 	}
+	var jobs batchv1.JobList
+	if err := r.List(ctx, &jobs, client.InNamespace(lib.Namespace), client.MatchingLabels{labelLibrary: lib.Name}, client.UnsafeDisableDeepCopy); err != nil {
+		return "", "", err
+	}
+	running := conversionsByLibrary(jobs.Items)[lib.Name]
 	message = "scanning"
 	if lib.Spec.Mode == v1alpha1.ModeReport {
 		message = "only reporting, no file is changed"
 	} else if !open {
 		// Not in each Transcode: thousands would change with every window.
 		message = "scanning, conversions start again " + nextStart(&lib.Spec, time.Now()).Format("Monday 15:04 MST")
+	} else if atLimit(&lib.Spec, running) {
+		// Not in each Transcode either, for the same reason.
+		message = fmt.Sprintf("scanning, %d running and maxConversions is %d", running, lib.Spec.MaxConversions)
 	}
 	return "Scanning", message + found.message(), nil
 }

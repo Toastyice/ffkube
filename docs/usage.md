@@ -5,6 +5,7 @@
 - [Folders](#folders)
 - [Which files are picked up](#which-files-are-picked-up)
 - [Only at certain times](#only-at-certain-times)
+- [Only some nodes for a library](#only-some-nodes-for-a-library)
 - [Trash](#trash)
 - [Statistics and metrics](#statistics-and-metrics)
 - [Try the converter alone](#try-the-converter-alone)
@@ -198,6 +199,23 @@ spec:
 - Only the start is limited. **A conversion that runs is finished**, which can be hours after the window ends.
 - Files are still found and queued at any time, and reports run at any time.
 - `kubectl get medialibraries` shows when conversions start again.
+
+## Only some nodes for a library
+
+A library with many files can take every node. `maxConversions` leaves some for the others:
+
+```yaml
+spec:
+  maxConversions: 2     # default: no limit
+```
+
+- At most two files of this library are converted at the same time. Nodes that are free then go to other libraries, also
+  to those with a lower `priority`. If no other library has files, these nodes stay idle.
+- A lower number stops nothing that runs already.
+- Reports and `FFmpegJob`s do not count and are not limited.
+- `kubectl get medialibraries` shows when the limit is reached.
+
+It counts conversions, not CPU. For a quieter node, use `resources` [in the profile](profiles.md#cpu-and-memory).
 
 ## Trash
 

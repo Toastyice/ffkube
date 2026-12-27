@@ -174,7 +174,7 @@ because `ffkube-converter` also reads profiles without an API server. Change bot
   (`media.moreClaims` in the chart). Ask `Options.share` for claim and folder; never build
   the path yourself. Folders are compared per claim, in `checkOverlap` and `resultOf`.
 - `spec.schedule` only decides whether a conversion may *start*. Scans and reports always run,
-  and running conversions continue. Time zones are IANA names in exact spelling.
+  and running conversions continue. `maxConversions` works the same way, see `atLimit`. Time zones are IANA names in exact spelling.
 
 ## Permissions
 

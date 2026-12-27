@@ -52,7 +52,9 @@ again, forever.
    scheduler refuses a second one even if the operator has a bug.
 
 All libraries share the nodes. The highest priority goes first, then the oldest
-file. A running conversion is never interrupted for another one.
+file. A running conversion is never interrupted for another one. A library that has reached its
+`maxConversions` is passed over, and the next one gets the node. The queue counts Jobs that are not finished, also those
+that wait for a pod, and reads them from the API server, because its cache could miss the newest.
 
 Thousands of files can wait. The operator therefore reads the entries from its own
 cache and asks the API server only about a file that it is about to start or change:

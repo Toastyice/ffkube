@@ -97,6 +97,14 @@ spec:
               inputPath:
                 minLength: 1
                 type: string
+              maxConversions:
+                description: |-
+                  MaxConversions is how many files of this library are converted at the same time, at
+                  most. Without it, they can take every node. A lower number stops no conversion that
+                  runs already. Reports do not count.
+                format: int32
+                minimum: 1
+                type: integer
               minAge:
                 description: |-
                   MinAge ignores files until their modification time is this long ago. Many

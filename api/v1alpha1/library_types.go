@@ -79,6 +79,11 @@ type MediaLibrarySpec struct {
 	// Priority decides which library goes first. Higher wins, and equal
 	// priorities take the oldest file.
 	Priority int32 `json:"priority,omitempty"`
+	// MaxConversions is how many files of this library are converted at the same time, at
+	// most. Without it, they can take every node. A lower number stops no conversion that
+	// runs already. Reports do not count.
+	// +kubebuilder:validation:Minimum=1
+	MaxConversions int32 `json:"maxConversions,omitempty"`
 	// +kubebuilder:default="1m"
 	// +kubebuilder:validation:Type=string
 	// +kubebuilder:validation:Pattern=`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`
