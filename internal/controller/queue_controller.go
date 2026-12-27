@@ -77,17 +77,8 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	}
 
 	places, stuck := r.Options.places(converting, jobs.Items, pods.Items)
-	for _, j := range stuck {
-		// Its file goes back into the queue and gets another slot. If the Job has changed since,
-		// that change wakes the queue again.
-		err := r.Delete(ctx, j, client.PropagationPolicy(metav1.DeletePropagationForeground),
-			client.Preconditions{UID: &j.UID, ResourceVersion: &j.ResourceVersion})
-		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-			continue
-		} else if err != nil {
-			return ctrl.Result{}, err
-		}
-		log.FromContext(ctx).Info("job put back, because no node takes it in its slot", "job", j.Name)
+	if err := r.putBack(ctx, stuck); err != nil {
+		return ctrl.Result{}, err
 	}
 	libraries := make(map[string]*v1alpha1.MediaLibrary, len(libs.Items))
 	for i := range libs.Items {
@@ -168,6 +159,22 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 		return ctrl.Result{RequeueAfter: refusedInterval}, nil
 	}
 	return ctrl.Result{RequeueAfter: time.Minute}, nil
+}
+
+// putBack removes Jobs that no node takes in their slot. Their files go back into the queue
+// and get another slot. If a Job has changed since, that change wakes the queue again.
+func (r *QueueReconciler) putBack(ctx context.Context, stuck []*batchv1.Job) error {
+	for _, j := range stuck {
+		err := r.Delete(ctx, j, client.PropagationPolicy(metav1.DeletePropagationForeground),
+			client.Preconditions{UID: &j.UID, ResourceVersion: &j.ResourceVersion})
+		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		log.FromContext(ctx).Info("job put back, because no node takes it in its slot", "job", j.Name)
+	}
+	return nil
 }
 
 // profiles returns all valid profiles by name.
