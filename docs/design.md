@@ -141,13 +141,19 @@ short because of a read error is tried again.
 | Other subtitles that it cannot store | removed with a warning, or refused, as the profile says |
 | Audio that it cannot store | refused before encoding, because a video without its sound is useless |
 | HDR10 | refused, or converted with `hdr: Keep`; colours and brightness data must then be the same |
+| HDR10, HDR10+, HLG with `hdr: ToneMap` | converted to SDR (BT.709); the result must be labelled so and have no brightness data of HDR |
 | Interlaced | converted as it is, with a warning if marked so; refused or deinterlaced if the profile has `interlaced` |
-| HDR10+, HLG, Dolby Vision | refused, because converting them would lose data or ruin the colours; `video.copy` takes them if the container can store everything |
+| HDR10+ and HLG without `ToneMap`, Dolby Vision | refused, because converting them would lose data or ruin the colours; `video.copy` takes them if the container can store everything |
 | `video.copy` | the result must have the same frames, times, header data and checksum. H.264 and H.265 are brought into one form first, because containers mark the pictures differently |
 
 Files often store HDR data only in the video itself, not in the header. So the
 converter also looks at the first frames, both of the source and of the result.
 ffmpeg drops the extra data of HDR10+ without a warning.
+
+Tone mapping uses the curve `mobius` with white at 203 nits, as ITU-R BT.2408 says. Measured with grey patches of
+100, 203 and 1000 nits, the result has 72, 85 and 100% brightness; for HLG the same. `hable`, which most examples on the
+internet use, gives 53, 68 and 100% with the same white, so faces get too dark. ffmpeg would also copy the brightness data
+of the HDR video into the result, so ffkube deletes it.
 
 If the profile asks for it, interlacing is decided from the pictures. The label only
 counts if they show nothing clear. ffmpeg also takes fine patterns for interlaced video. A

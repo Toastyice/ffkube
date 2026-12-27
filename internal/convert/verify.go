@@ -1,6 +1,8 @@
 package convert
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -71,10 +73,11 @@ func checkOutput(pl *plan.Plan, src media.Tracks, out *media.Info, got media.Tra
 		if err := checkVideo(pl, have); err != nil {
 			return fail("%s", err)
 		}
-		if err := checkHDR(want.Source, have); err != nil {
-			return fail("%s", err)
-		}
-		if err := checkProResColours(want, have); err != nil {
+		if pl.ToneMapped {
+			if err := checkToneMapped(have); err != nil {
+				return fail("%s", err)
+			}
+		} else if err := cmp.Or(checkHDR(want.Source, have), checkProResColours(want, have)); err != nil {
 			return fail("%s", err)
 		}
 		// Frames missing in the middle do not change the duration.
@@ -143,6 +146,27 @@ func checkHDR(source, have media.Stream) error {
 	content, average := source.LightLevel()
 	if c, a := have.LightLevel(); c != content || a != average {
 		return fmt.Errorf("the light level changed from %d/%d to %d/%d", content, average, c, a)
+	}
+	return nil
+}
+
+// checkToneMapped makes sure that a player takes the result for a normal video.
+func checkToneMapped(have media.Stream) error {
+	if hdr := have.HDR(); hdr != "" {
+		return fmt.Errorf("the video is still %s", hdr)
+	}
+	for _, c := range []struct{ name, value, want string }{
+		{"primaries", have.Primaries, "bt709"},
+		{"transfer", have.Transfer, "bt709"},
+		{"matrix", have.Matrix, "bt709"},
+		{"range", statedRange(have), "tv"},
+	} {
+		if c.value != c.want {
+			return fmt.Errorf("colour %s is %q, expected %q", c.name, c.value, c.want)
+		}
+	}
+	if content, _ := have.LightLevel(); content != 0 || have.MasteringDisplay() != nil {
+		return errors.New("the video still has the brightness data of HDR")
 	}
 	return nil
 }

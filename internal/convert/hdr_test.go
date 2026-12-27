@@ -149,28 +149,35 @@ func TestOtherHDRIsRefused(t *testing.T) {
 	})
 	t.Run("HDR10+", func(t *testing.T) {
 		t.Parallel()
-		e := hdrEnv(t, "film.ts", hdr10Tags, hdr10Data+":repeat-headers=1")
-		raw := filepath.Join(t.TempDir(), "raw.hevc")
-		must(ffmpeg("-i", e.src(), "-c", "copy", raw))
-		data, err := os.ReadFile(raw)
-		must(err)
-		message, err := hex.DecodeString(hdr10Plus)
-		must(err)
-		start := []byte{0, 0, 0, 1}
-		// Before the first message, which belongs to the first frame.
-		before, after, found := bytes.Cut(data, append(start, 0x4e, 0x01))
-		if !found {
-			before, after, found = bytes.Cut(data, []byte{0, 0, 1, 0x4e, 0x01})
-		}
-		if !found {
-			t.Fatal("the clip has no message to put another one next to")
-		}
-		must(os.WriteFile(raw, bytes.Join([][]byte{before, message, append([]byte{0x4e, 0x01}, after...)}, start), 0o600))
-		must(ffmpeg("-i", raw, "-c", "copy", "-bsf:v", "setts=pts=N:dts=N:duration=1:time_base=1/24", "-f", "matroska", e.src()))
-		_, err = e.convert()
+		e := hdr10PlusEnv(t)
+		_, err := e.convert()
 		if !errors.Is(err, plan.ErrUnsupported) || !strings.Contains(err.Error(), "HDR10+") {
 			t.Error(err)
 		}
 		e.untouched()
 	})
+}
+
+// hdr10PlusEnv has a clip with one HDR10+ message.
+func hdr10PlusEnv(t *testing.T) *env {
+	t.Helper()
+	e := hdrEnv(t, "film.ts", hdr10Tags, hdr10Data+":repeat-headers=1")
+	raw := filepath.Join(t.TempDir(), "raw.hevc")
+	must(ffmpeg("-i", e.src(), "-c", "copy", raw))
+	data, err := os.ReadFile(raw)
+	must(err)
+	message, err := hex.DecodeString(hdr10Plus)
+	must(err)
+	start := []byte{0, 0, 0, 1}
+	// Before the first message, which belongs to the first frame.
+	before, after, found := bytes.Cut(data, append(start, 0x4e, 0x01))
+	if !found {
+		before, after, found = bytes.Cut(data, []byte{0, 0, 1, 0x4e, 0x01})
+	}
+	if !found {
+		t.Fatal("the clip has no message to put another one next to")
+	}
+	must(os.WriteFile(raw, bytes.Join([][]byte{before, message, append([]byte{0x4e, 0x01}, after...)}, start), 0o600))
+	must(ffmpeg("-i", raw, "-c", "copy", "-bsf:v", "setts=pts=N:dts=N:duration=1:time_base=1/24", "-f", "matroska", e.src()))
+	return e
 }

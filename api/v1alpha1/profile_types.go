@@ -175,7 +175,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="[has(self.x265), has(self.svtav1), has(self.x264), has(self.vp9), has(self.copy), has(self.ffv1), has(self.prores)].exists_one(set, set)",message="exactly one encoder block (x265, svtav1, x264, vp9, copy, ffv1 or prores) is required"
 // +kubebuilder:validation:XValidation:rule="has(self.pixelFormat) == (has(self.x265) || has(self.svtav1) || has(self.x264) || has(self.vp9))",message="pixelFormat is required with x265, svtav1, x264 and vp9, and not allowed with copy, ffv1 and prores"
 // +kubebuilder:validation:XValidation:rule="!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars) || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))",message="maxWidth, blackBars, hdr, interlaced and deinterlace are not allowed with copy, which does not change the video"
-// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars) && self.blackBars != 'Keep') || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, blackBars: Crop, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
+// +kubebuilder:validation:XValidation:rule="!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars) && self.blackBars != 'Keep') || (has(self.hdr) && self.hdr == 'ToneMap') || has(self.deinterlace) || (has(self.interlaced) && self.interlaced != 'Ignore'))",message="maxWidth, blackBars: Crop, hdr: ToneMap, deinterlace and interlaced other than Ignore are not allowed with ffv1, which keeps every pixel"
 // +kubebuilder:validation:XValidation:rule="!has(self.hdr) || self.hdr != 'Keep' || has(self.ffv1) || has(self.prores) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p10le')",message="hdr Keep needs the 10-bit pixelFormat yuv420p10le"
 // +kubebuilder:validation:XValidation:rule="!has(self.x264) || !has(self.x264.profile) || (has(self.pixelFormat) && self.pixelFormat == 'yuv420p')",message="x264.profile is only for the 8-bit pixelFormat yuv420p"
 // +kubebuilder:validation:XValidation:rule="!has(self.deinterlace) || (has(self.interlaced) && self.interlaced == 'Deinterlace')",message="the deinterlace block needs interlaced: Deinterlace"
@@ -197,10 +197,10 @@ type VideoSpec struct {
 	// last. maxWidth then counts for what is left, the width in crf for the original.
 	BlackBars BlackBarsPolicy `json:"blackBars,omitempty"`
 
-	// HDR decides about HDR10 videos. Refuse, the default, leaves them where they
-	// are. Keep converts them, and checks that colours and brightness data are
-	// still there. Other kinds, such as HDR10+, HLG and Dolby Vision, are always
-	// refused.
+	// HDR decides about videos with high dynamic range. Refuse, the default, leaves
+	// them where they are. Keep converts HDR10, and checks that colours and brightness
+	// data are still there; it refuses the other kinds. ToneMap turns HDR10, HDR10+ and HLG
+	// into normal videos (SDR), for screens without HDR. Dolby Vision is always refused.
 	HDR HDRPolicy `json:"hdr,omitempty"`
 
 	// Interlaced decides about videos whose frames are made of two half-pictures,
@@ -216,7 +216,7 @@ type VideoSpec struct {
 	// TargetVMAF chooses the crf for each file, instead of the same one for all. It
 	// encodes short samples of the video with several values, and takes the highest
 	// that still reaches the score. The rules in crf are where it starts, and what it
-	// uses if it cannot measure, as for HDR videos.
+	// uses if it cannot measure, as for videos that stay HDR.
 	TargetVMAF *TargetVMAFSpec `json:"targetVMAF,omitempty"`
 
 	// Exactly one encoder block must be set. X265 makes H.265 videos.
@@ -250,12 +250,13 @@ const (
 	BlackBarsCrop BlackBarsPolicy = "Crop"
 )
 
-// +kubebuilder:validation:Enum=Refuse;Keep
+// +kubebuilder:validation:Enum=Refuse;Keep;ToneMap
 type HDRPolicy string
 
 const (
-	HDRRefuse HDRPolicy = "Refuse"
-	HDRKeep   HDRPolicy = "Keep"
+	HDRRefuse  HDRPolicy = "Refuse"
+	HDRKeep    HDRPolicy = "Keep"
+	HDRToneMap HDRPolicy = "ToneMap"
 )
 
 // +kubebuilder:validation:Enum=Ignore;Refuse;Deinterlace

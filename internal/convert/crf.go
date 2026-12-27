@@ -25,7 +25,7 @@ func (c *Converter) applyTarget(ctx context.Context, scratch string, info *media
 		st.Warnings = append(st.Warnings, fmt.Sprintf("crf %d of the profile was used, because %.200s", plan.ProfileCRF(&spec.Video, video), why))
 		return pl, nil
 	}
-	if video.HDR() != "" {
+	if video.HDR() != "" && !pl.ToneMapped {
 		return fallback("VMAF was not made for HDR")
 	}
 	crf, warning, err := c.chooseCRF(ctx, scratch, info, video, tracks[video.Index], spec)

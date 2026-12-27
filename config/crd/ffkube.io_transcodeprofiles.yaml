@@ -570,13 +570,14 @@ spec:
                     type: object
                   hdr:
                     description: |-
-                      HDR decides about HDR10 videos. Refuse, the default, leaves them where they
-                      are. Keep converts them, and checks that colours and brightness data are
-                      still there. Other kinds, such as HDR10+, HLG and Dolby Vision, are always
-                      refused.
+                      HDR decides about videos with high dynamic range. Refuse, the default, leaves
+                      them where they are. Keep converts HDR10, and checks that colours and brightness
+                      data are still there; it refuses the other kinds. ToneMap turns HDR10, HDR10+ and HLG
+                      into normal videos (SDR), for screens without HDR. Dolby Vision is always refused.
                     enum:
                     - Refuse
                     - Keep
+                    - ToneMap
                     type: string
                   interlaced:
                     description: |-
@@ -755,7 +756,7 @@ spec:
                       TargetVMAF chooses the crf for each file, instead of the same one for all. It
                       encodes short samples of the video with several values, and takes the highest
                       that still reaches the score. The rules in crf are where it starts, and what it
-                      uses if it cannot measure, as for HDR videos.
+                      uses if it cannot measure, as for videos that stay HDR.
                     properties:
                       maxCRF:
                         description: MaxCRF is the lowest quality that may be used,
@@ -1223,11 +1224,12 @@ spec:
                     not allowed with copy, which does not change the video
                   rule: '!has(self.copy) || !(has(self.maxWidth) || has(self.blackBars)
                     || has(self.hdr) || has(self.interlaced) || has(self.deinterlace))'
-                - message: 'maxWidth, blackBars: Crop, deinterlace and interlaced
-                    other than Ignore are not allowed with ffv1, which keeps every
-                    pixel'
+                - message: 'maxWidth, blackBars: Crop, hdr: ToneMap, deinterlace and
+                    interlaced other than Ignore are not allowed with ffv1, which
+                    keeps every pixel'
                   rule: '!has(self.ffv1) || !(has(self.maxWidth) || (has(self.blackBars)
-                    && self.blackBars != ''Keep'') || has(self.deinterlace) || (has(self.interlaced)
+                    && self.blackBars != ''Keep'') || (has(self.hdr) && self.hdr ==
+                    ''ToneMap'') || has(self.deinterlace) || (has(self.interlaced)
                     && self.interlaced != ''Ignore''))'
                 - message: hdr Keep needs the 10-bit pixelFormat yuv420p10le
                   rule: '!has(self.hdr) || self.hdr != ''Keep'' || has(self.ffv1)

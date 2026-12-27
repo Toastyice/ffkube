@@ -20,7 +20,7 @@ the container.
 - **Kubernetes only:** profiles and libraries are YAML that is checked when you apply it, and
   the queue is `kubectl get transcodes`; no database, no web interface
 - **More than video:** audio to Opus, AAC, AC-3 or FLAC, an additional stereo track, choice of
-  languages and default tracks, HDR10, interlaced video, black bars, MKV, MP4 or MOV
+  languages and default tracks, HDR10, HDR to SDR, interlaced video, black bars, MKV, MP4 or MOV
 - **Visible results:** space saved per library, metrics and a Grafana dashboard
 
 ```
@@ -115,8 +115,8 @@ every field.
 ## Not supported
 
 - GPU encoding; it uses the CPU only
-- encoding HLG, HDR10+ and Dolby Vision; such files are refused and stay where they are,
-  unless the profile only copies the video or moves such files unchanged
+- keeping HLG, HDR10+ and Dolby Vision in a conversion; such files are refused and stay where they are,
+  unless the profile only copies the video or moves such files unchanged. HLG and HDR10+ can become SDR
 - arm64 nodes with version 0.1.0-rc.3 or older
 - splitting one file across several nodes, scripts and a web interface
 

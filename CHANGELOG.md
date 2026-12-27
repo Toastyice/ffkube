@@ -16,6 +16,8 @@ without the `v`, the version of the Helm chart.
   [Default tracks](docs/profiles.md#default-tracks)
 - New, off by default: `blackBars: Crop` in a profile cuts off black bars, and checks in every frame that
   nothing else is lost. See [Black bars](docs/profiles.md#black-bars)
+- New, off by default: `hdr: ToneMap` in a profile turns HDR10, HDR10+ and HLG into normal videos, for screens without
+  HDR. See [HDR to SDR](docs/profiles.md#hdr-to-sdr)
 - New metrics, dashboard panels and an example alert for `FFmpegJob`s
 - `ffkube-converter` has the option `--id` for several requests with the same source, and needs no `--trash`
   with `--keep-original`

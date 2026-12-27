@@ -46,6 +46,7 @@ type Plan struct {
 	Height       int
 	Scaled       bool // to a smaller size
 	Cropped      bool // black bars are cut off
+	ToneMapped   bool // from HDR to normal colours
 	Deinterlaced bool
 	Progressive  bool    // the result must not be marked as interlaced
 	PixelFormat  string  // expected in the result; empty if it is not checked
@@ -114,12 +115,16 @@ func Build(info *media.Info, spec *v1alpha1.TranscodeProfileSpec, opt Options) (
 	switch hdr := video.HDR(); {
 	case spec.Video.Copy != nil:
 		// The data is copied with the video. checkOutput looks for it in the result.
+	case toneMaps(video, &spec.Video):
+		if err := checkToneMap(video); err != nil {
+			return nil, err
+		}
 	case hdr == media.HDR10 && spec.Video.HDR != v1alpha1.HDRKeep:
-		return nil, fmt.Errorf("%w: the video is HDR10, and the profile does not have hdr: Keep", ErrUnsupported)
+		return nil, fmt.Errorf("%w: the video is HDR10, and the profile does not have hdr: Keep or ToneMap", ErrUnsupported)
 	case hdr != "" && hdr != media.HDR10:
 		// Encoding would lose data and leave wrong colours, while the original
 		// goes to the trash. For HDR10+, ffmpeg does not even print a warning.
-		return nil, fmt.Errorf("%w: the video is %s, which ffkube cannot convert yet", ErrUnsupported, hdr)
+		return nil, fmt.Errorf("%w: the video is %s, which ffkube cannot keep in a conversion", ErrUnsupported, hdr)
 	}
 
 	checked := ChecksPictures(&spec.Video)
@@ -248,6 +253,10 @@ func (p *Plan) addVideo(s media.Stream, enc encoding, spec *v1alpha1.VideoSpec, 
 		filters = append(filters, "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0")
 		reason += ", cropped to an even size"
 	}
+	if p.ToneMapped = toneMaps(s, spec); p.ToneMapped {
+		filters = append(filters, toneMapFilter(s, enc.pixelFormat)) // slow, so after the size is smaller
+		reason += ", HDR turned into normal colours"
+	}
 	p.filter = strings.Join(filters, ",")
 	if p.Progressive {
 		// Without this, a wrong label of the source would be copied.
@@ -279,7 +288,7 @@ func (p *Plan) KeepVideo(reason string) *Plan {
 	// A copy keeps the stored size, also if the video is to be turned for display.
 	c.Width, c.Height = p.Outputs[0].Source.Width, p.Outputs[0].Source.Height
 	c.frames = 1
-	c.Scaled, c.Cropped, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, false, ""
+	c.Scaled, c.Cropped, c.ToneMapped, c.Deinterlaced, c.Progressive, c.PixelFormat = false, false, false, false, false, ""
 	c.Unchanged, c.inputArgs, c.outputArgs = true, enc.inputArgs, enc.outputArgs
 	return &c
 }

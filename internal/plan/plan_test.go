@@ -530,6 +530,16 @@ func TestUnsupported(t *testing.T) {
 			t.Errorf("%s with hdr: Keep: got %v", v.HDR(), err)
 		}
 	}
+	for _, v := range []media.Stream{hdr, plus, hlg} {
+		if v.HDR() == "HDR10+" {
+			v.Transfer = "smpte2084"
+		}
+		normal := load(t, "anime-h265")
+		normal.Video.HDR = v1alpha1.HDRToneMap
+		if p, err := Build(file(900*mib, v), normal, Options{}); err != nil || !p.ToneMapped {
+			t.Errorf("%s with hdr: ToneMap: got %v", v.HDR(), err)
+		}
+	}
 	// Moving a file does not change it.
 	if p, err := Build(file(1, hdr), strict, Options{}); err != nil || !p.Move {
 		t.Errorf("small HDR file: %+v, %v", p, err)

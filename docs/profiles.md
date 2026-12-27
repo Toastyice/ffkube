@@ -228,7 +228,7 @@ where it is, if
 checksums, so some damage is decoded without any message. In a test with small damage in H.264,
 ffmpeg missed about one in eight. The result then has the same wrong pixels as the original.
 
-`pixelFormat`, `maxWidth`, `blackBars: Crop`, `interlaced` and `vmaf` are not allowed, because nothing may change.
+`pixelFormat`, `maxWidth`, `blackBars: Crop`, `hdr: ToneMap`, `interlaced` and `vmaf` are not allowed, because nothing may change.
 Interlaced videos stay interlaced and keep their label. HDR10 needs `hdr: Keep`, as with the other encoders.
 Closed captions inside the video data, as in American TV, are lost. Subtitle tracks are kept.
 Audio is copied unless the profile converts it.
@@ -292,7 +292,7 @@ be true; one matching rule is enough:
   skip:
     - { codecs: [hevc, av1], maxBitrate: 4M }
     - { codecs: [hevc, av1], maxWidth: 1000, maxBitrate: 1500k }
-    - hdr: [DolbyVision, HDR10Plus, HLG]     # cannot be encoded, and would be refused
+    - hdr: [DolbyVision, HDR10Plus, HLG]     # would be refused without hdr: ToneMap
 ```
 
 | Option | Matches |
@@ -426,7 +426,21 @@ treated as in MP4. These things differ:
 
 ## HDR
 
-HDR10 videos are refused unless the profile keeps them, which needs 10-bit output:
+HDR videos have brighter highlights and more colours. On a screen without HDR they look grey and pale, unless the
+player converts them. A profile decides what happens to them:
+
+| `hdr` | HDR10 | HDR10+ and HLG | Dolby Vision |
+|---|---|---|---|
+| `Refuse` (default) | refused | refused | refused |
+| `Keep` | stays HDR10 | refused | refused |
+| `ToneMap` | becomes a normal video | becomes a normal video | refused |
+
+A refused file fails with that message and stays where it is, unless the profile only [copies](#copy) it or
+[moves it unchanged](#files-that-need-no-conversion).
+
+### Keep HDR10
+
+This needs 10-bit output:
 
 ```yaml
   video:
@@ -435,10 +449,32 @@ HDR10 videos are refused unless the profile keeps them, which needs 10-bit outpu
 ```
 
 The result must then have the same colour tags and brightness data, or the original
-stays. HDR10+, HLG and Dolby Vision cannot be encoded yet, only [copied](#copy)
-or [moved unchanged](#files-that-need-no-conversion). A refused file fails with that
-message and stays where it is, unless the profile only moves it. VMAF was made for
-normal videos, so its score says little about HDR.
+stays. VMAF was made for normal videos, so its score says little about HDR.
+
+### HDR to SDR
+
+For TVs, phones and players without HDR:
+
+```yaml
+  video:
+    pixelFormat: yuv420p     # or yuv420p10le, which has smoother skies
+    maxWidth: 1920           # optional, and much faster than in 4K
+    hdr: ToneMap
+```
+
+Dark and middle tones, such as faces, keep their brightness. Only the highlights are pressed together, up to the
+brightest point that the file names, or 1000 nits. Normal videos in the same library are converted as usual.
+
+- **The HDR is gone for good** once the original is deleted from the trash. Try it with one film first, or use an
+  [`FFmpegJob`](usage.md#one-file-once), which keeps the original.
+- It is a fixed curve for the whole film. Very bright or very colourful scenes lose detail, and a version
+  that a studio made for normal screens looks better.
+- It takes extra time: in a test in Full HD, 6 CPU cores managed about 50 frames per second for this step alone. 4K has four
+  times as many pixels. With `maxWidth` the video is scaled down first.
+- The result must be labelled as a normal video, without brightness data of HDR, or the original stays.
+- `verify.vmaf` and `targetVMAF` work, and compare with the original after the same change of colours.
+- `minSavingPercent` does not bring the HDR original back.
+- It is not allowed with `copy` and `ffv1`.
 
 ## Black bars
 
@@ -529,8 +565,8 @@ To see how close the new video looks to the original, add this to a profile:
 The status then has `vmaf`, the average from 0 to 100, and `vmafLow`, which all
 but the worst 1% of frames reach. The score never changes what happens to a
 file. VMAF was made for films, so for anime use it to compare settings. If a video
-is scaled down, it is compared with the scaled-down original. For HDR videos the score says little, because VMAF was
-not made for them.
+is scaled down, it is compared with the scaled-down original. For videos that stay HDR the score says little,
+because VMAF was not made for them.
 
 ## A crf for each file
 
@@ -558,7 +594,8 @@ between the limits. It takes the highest one whose samples reach the score on av
 - It takes extra time: up to 80 seconds of video for each value, and often 3 to 5 values. That is about 15% more for an
   episode of 24 minutes, and less for a film.
 - If even `minCRF` does not reach the score, it is used, with a warning. If nothing can be measured, the file gets the `crf`
-  from the rules, also with a warning. This is always so for HDR videos, because VMAF was not made for them.
+  from the rules, also with a warning. This is always so for videos that stay HDR, because VMAF was not
+  made for them.
 - It works with `x265`, `svtav1`, `x264` and `vp9`, but not with `filmGrain`. The report mode does not measure anything.
 
 ## CPU and memory

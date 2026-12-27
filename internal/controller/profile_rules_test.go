@@ -44,7 +44,8 @@ func TestProfileRulesAgree(t *testing.T) {
 
 		{"hdr with 8 bits", "hdr: Keep\n    x265: {preset: slow, " + catchAll + "}", false},
 		{"hdr refused with 8 bits", "hdr: Refuse\n    x265: {preset: slow, " + catchAll + "}", true},
-		{"unknown hdr", "hdr: ToneMap\n    x265: {preset: slow, " + catchAll + "}", false},
+		{"tone mapping with 8 bits", "hdr: ToneMap\n    x265: {preset: slow, " + catchAll + "}", true},
+		{"unknown hdr", "hdr: SDR\n    x265: {preset: slow, " + catchAll + "}", false},
 
 		{"deinterlace", "interlaced: Deinterlace\n    x265: {preset: slow, " + catchAll + "}", true},
 		{"filter", "interlaced: Deinterlace\n    deinterlace: {filter: yadif}\n    x265: {preset: slow, " + catchAll + "}", true},

@@ -26,7 +26,7 @@ spec:
       pixelFormats: [yuv420p10le] # only if it has 10 bits already
       containers: [mkv]           # mkv, mp4, mov
       audioCodecs: [aac, opus, ac3, eac3, dts]   # every track; also pcm and dts-hd (DTS-HD MA)
-    - hdr: [HDR10Plus, HLG, DolbyVision]         # cannot be encoded; or HDR10
+    - hdr: [HDR10Plus, HLG, DolbyVision]         # hdr: Keep refuses them; or HDR10
     - audio: [Atmos, DTSX]        # at least one track; a conversion loses the height
     - maxDuration: 3m             # trailers
     - codecs: [mpeg2video]
@@ -37,7 +37,7 @@ spec:
     pixelFormat: yuv420p10le      # 10-bit; yuv420p is 8-bit
     maxWidth: 3840                # scales wider videos down, never enlarges
     blackBars: Crop               # cuts off black bars; default: Keep
-    hdr: Keep                     # HDR10: Keep needs 10-bit; default Refuse
+    hdr: Keep                     # HDR10: Keep needs 10-bit; ToneMap makes SDR; default Refuse
     interlaced: Deinterlace       # TV recordings and many DVDs: Ignore (default), Refuse or
                                   # Deinterlace; the last two check the pictures of each file
     deinterlace:

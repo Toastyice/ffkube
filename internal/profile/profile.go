@@ -119,13 +119,13 @@ func validate(s *v1alpha1.TranscodeProfileSpec) error {
 	validateTarget(&s.Video, bad)
 	switch s.Video.HDR {
 	case "": // only left by setDefaults with copy
-	case v1alpha1.HDRRefuse:
+	case v1alpha1.HDRRefuse, v1alpha1.HDRToneMap:
 	case v1alpha1.HDRKeep:
 		if !fixedFormat && s.Video.PixelFormat != "yuv420p10le" {
 			bad("spec.video.hdr: Keep needs the 10-bit pixelFormat yuv420p10le")
 		}
 	default:
-		bad("spec.video.hdr: must be Refuse or Keep")
+		bad("spec.video.hdr: must be Refuse, Keep or ToneMap")
 	}
 	switch s.Video.Interlaced {
 	case "": // only left by setDefaults with copy
