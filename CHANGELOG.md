@@ -6,15 +6,19 @@ version (0.x) may contain breaking changes; they are listed here with what to do
 A release is a Git tag such as `v0.1.0`. It is also the tag of both images and,
 without the `v`, the version of the Helm chart.
 
-## Unreleased
+## 0.4.0
 
-Not tested yet: `publish: Folder` in a real cluster with a real NAS.
+Not tested yet: `publish: Folder` in a real cluster with a real NAS. The automatic tests cover it with a real API
+server and simulated nodes.
+
+Profiles and libraries for 0.3.0 work without a change. Without the new setting, each file is still published as soon
+as it is converted. Conversions that run during the upgrade are finished.
 
 If you install the CRDs yourself (`crds.install: false`), install the new ones before the operator.
 
 - New, off by default: `publish: Folder` in a library publishes all files of a folder together, once each is converted.
   Other programs that watch the output then never see an incomplete folder. See
-  [Publish a folder as a whole](https://github.com/Toastyice/ffkube/blob/main/docs/usage.md#publish-a-folder-as-a-whole)
+  [Publish a folder as a whole](https://github.com/Toastyice/ffkube/blob/v0.4.0/docs/usage.md#publish-a-folder-as-a-whole)
 
 ## 0.3.0
 
