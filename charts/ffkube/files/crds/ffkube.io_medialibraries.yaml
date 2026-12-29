@@ -154,7 +154,7 @@ spec:
                 description: |-
                   Publish Folder publishes all files of a folder together, once each is converted. A
                   folder is one directly below the input folder, with everything in it. Other
-                  programs then never see half of a season. Until then the originals stay where they are,
+                  programs then never see half of a folder. Until then the originals stay where they are,
                   and the results need space in the staging folder. Files that failed do not hold up the
                   others, unless only one is left. Files without a folder are published at once, as all are with File.
                 enum:

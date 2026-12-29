@@ -108,7 +108,7 @@ func waitsFor(lib *v1alpha1.MediaLibrary, files []*v1alpha1.Transcode, taken map
 			return fmt.Sprintf("converted; waits for %s, which is %s", shortName(t.Spec.Source), phase)
 		}
 	}
-	// Alone in its folder, it could be taken for the whole season.
+	// Alone in its folder, it could be taken for the complete folder.
 	if failed != nil && held == 1 {
 		return fmt.Sprintf("converted; the only one so far, because %s failed. Try that one again, or remove its file and its Transcode",
 			shortName(failed.Spec.Source))
