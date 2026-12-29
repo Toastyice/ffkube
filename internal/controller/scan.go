@@ -34,6 +34,8 @@ type scanned struct {
 	files []foundFile
 	// excluded counts a folder as one, because nothing looks inside.
 	excluded, empty, small, young, badName int
+	// arriving has the folders with files that will be taken later, see topFolder.
+	arriving map[string]bool
 }
 
 // message lists what was left out, so that nobody has to guess where a file is.
@@ -59,7 +61,7 @@ func (s *scanned) message() string {
 // scan lists candidate files. Hidden files and folders are skipped, since
 // download tools use them for unfinished data. It calls step for every entry.
 func scan(ctx context.Context, root string, spec *v1alpha1.MediaLibrarySpec, exclude excluder, now time.Time, step func()) (*scanned, error) {
-	var s scanned
+	s := scanned{arriving: map[string]bool{}}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -108,10 +110,12 @@ func scan(ctx context.Context, root string, spec *v1alpha1.MediaLibrarySpec, exc
 		switch {
 		case info.Size() == 0:
 			s.empty++
+			s.arriving[topFolder(rel)] = true // many programs create a file before they fill it
 		case spec.MinSize != nil && info.Size() < spec.MinSize.Value():
 			s.small++
 		case spec.MinAge != nil && now.Sub(info.ModTime()) < spec.MinAge.Duration:
 			s.young++
+			s.arriving[topFolder(rel)] = true
 		default:
 			s.files = append(s.files, foundFile{Source: rel, Size: info.Size(), ModTime: info.ModTime()})
 		}

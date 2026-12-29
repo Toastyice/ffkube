@@ -137,7 +137,7 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if err := r.queue(ctx, lib, found.files); err != nil {
 		return "", "", err
 	}
-	refused, err := r.publishFolders(ctx, lib, found.files)
+	refused, err := r.publishFolders(ctx, lib, libs.Items, found)
 	if err != nil {
 		return "", "", err
 	}

@@ -55,6 +55,8 @@ type Converter struct {
 	// ScratchLimit is how many bytes a conversion may have in the scratch folder at
 	// the same time. 0 means no limit.
 	ScratchLimit int64
+	// LockWait is how long PublishFolder waits, in total, for files that another run has locked.
+	LockWait time.Duration
 	// Progress is called at every new stage and while encoding. Optional.
 	Progress func(Progress)
 
@@ -321,6 +323,7 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	st.Elapsed = time.Since(began)
 	if pl.Move && !req.KeepOriginal {
 		// Nothing was encoded, so the original itself is the output.
+		st.Held = req.Hold
 		err = job.move(st)
 	} else {
 		err = job.stage(ctx, encoded, st, before.Mode().Perm())

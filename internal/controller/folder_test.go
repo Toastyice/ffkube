@@ -1,7 +1,11 @@
 package controller
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +13,7 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -57,12 +62,15 @@ func TestReadyFolders(t *testing.T) {
 				found = append(found, f)
 				all = append(all, v1alpha1.Transcode{ObjectMeta: metav1.ObjectMeta{Name: f.name("anime")},
 					Spec: v1alpha1.TranscodeSpec{Library: "anime", Source: source}, Status: v1alpha1.TranscodeStatus{Phase: phase}})
+				if phase != "" && phase != pending {
+					all[len(all)-1].Status.StartTime = new(metav1.Now()) // else it would be a report
+				}
 			}
 			for _, source := range tc.found {
 				found = append(found, foundFile{Source: source})
 			}
 			var got []string
-			for _, folder := range readyFolders(lib, all, found) {
+			for _, folder := range readyFolders(lib, all, &scanned{files: found}, heldResults(all, []v1alpha1.MediaLibrary{*lib})) {
 				for _, f := range folder {
 					got = append(got, f.Spec.Source)
 				}
@@ -71,6 +79,156 @@ func TestReadyFolders(t *testing.T) {
 				t.Errorf("got %q, want %q", s, tc.want)
 			}
 		})
+	}
+}
+
+// A folder must not be published without a file that is still to come, nor wait for ever.
+func TestReadyFoldersSpecialCases(t *testing.T) {
+	const held, failed, pending = v1alpha1.PhaseHeld, v1alpha1.PhaseFailed, v1alpha1.PhasePending
+	type entry struct {
+		source  string
+		phase   v1alpha1.Phase
+		library string // default a
+		gone    bool   // from the input folder
+		change  func(*v1alpha1.Transcode)
+	}
+	started := func(t *v1alpha1.Transcode) { t.Status.StartTime = new(metav1.Unix(50, 0)) }
+	created := func(at int64) func(*v1alpha1.Transcode) {
+		return func(t *v1alpha1.Transcode) { started(t); t.CreationTimestamp = metav1.Unix(at, 0) }
+	}
+	for _, tc := range []struct {
+		name     string
+		entries  []entry
+		arriving string
+		publish  v1alpha1.PublishMode
+		want     string
+	}{
+		{name: "a report from before the mode was Convert", entries: []entry{{source: "s/1", phase: held}, {source: "s/2", phase: v1alpha1.PhaseReported}}},
+		{name: "a failed report from before", entries: []entry{{source: "s/1", phase: held}, {source: "s/2", phase: held}, {source: "s/3", phase: failed}}},
+		{name: "a report of a file that is gone", entries: []entry{{source: "s/1", phase: held}, {source: "s/2", phase: failed, gone: true}}, want: "s/1"},
+		{name: "an entry that is being deleted", entries: []entry{{source: "s/1", phase: held}, {source: "s/2", phase: v1alpha1.PhaseSucceeded,
+			change: func(t *v1alpha1.Transcode) { started(t); t.DeletionTimestamp = new(metav1.Now()) }}}},
+		{name: "a file younger than minAge", entries: []entry{{source: "s/1", phase: held}}, arriving: "s"},
+		{name: "a young file in another folder", entries: []entry{{source: "s/1", phase: held}}, arriving: "x", want: "s/1"},
+		{name: "a held file is suspended", entries: []entry{{source: "s/1", phase: held}, {source: "s/2", phase: held,
+			change: func(t *v1alpha1.Transcode) { t.Spec.Suspend = true }}}},
+		{name: "a held file is suspended, but no folder waits", publish: v1alpha1.PublishFile, entries: []entry{{source: "s/1", phase: held},
+			{source: "s/2", phase: held, change: func(t *v1alpha1.Transcode) { t.Spec.Suspend = true }}}, want: "s/1"},
+		{name: "another library holds the name", entries: []entry{{source: "s/1.mkv", phase: held}, {source: "s/2.mkv", phase: pending},
+			{source: "s/2.mp4", phase: held, library: "b"}, {source: "s/1.mp4", phase: pending, library: "b"}}, want: "s/1.mkv"},
+		{name: "a failure that was replaced since", entries: []entry{{source: "s/2", phase: held}, {source: "s/1", phase: failed, gone: true, change: created(100)},
+			{source: "s/1", phase: v1alpha1.PhaseSucceeded, gone: true, change: created(200)}}, want: "s/2"},
+		{name: "a newer version that failed", entries: []entry{{source: "s/2", phase: held}, {source: "s/1", phase: failed, change: created(200)},
+			{source: "s/1", phase: v1alpha1.PhaseSucceeded, gone: true, change: created(100)}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			libs := []v1alpha1.MediaLibrary{
+				{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: v1alpha1.MediaLibrarySpec{Publish: cmp.Or(tc.publish, v1alpha1.PublishFolder), OutputPath: "out"}},
+				{ObjectMeta: metav1.ObjectMeta{Name: "b"}, Spec: v1alpha1.MediaLibrarySpec{Publish: v1alpha1.PublishFolder, OutputPath: "out"}},
+			}
+			found := &scanned{arriving: map[string]bool{tc.arriving: true}}
+			var all []v1alpha1.Transcode
+			for i, e := range tc.entries {
+				lib := cmp.Or(e.library, "a")
+				f := foundFile{Source: e.source, Size: int64(i)} // each is another version
+				if lib == "a" && !e.gone {
+					found.files = append(found.files, f)
+				}
+				tr := v1alpha1.Transcode{ObjectMeta: metav1.ObjectMeta{Name: f.name(lib)},
+					Spec: v1alpha1.TranscodeSpec{Library: lib, Source: e.source}, Status: v1alpha1.TranscodeStatus{Phase: e.phase}}
+				if e.phase == held {
+					started(&tr)
+				}
+				if e.change != nil {
+					e.change(&tr)
+				}
+				all = append(all, tr)
+			}
+			var got []string
+			for _, folder := range readyFolders(&libs[0], all, found, heldResults(all, libs)) {
+				for _, f := range folder {
+					got = append(got, f.Spec.Source)
+				}
+			}
+			if s := strings.Join(got, " "); s != tc.want {
+				t.Errorf("got %q, want %q", s, tc.want)
+			}
+		})
+	}
+}
+
+// The status of the files follows a moment after the Job, and a scan may come in between.
+func TestNoSecondFolderJob(t *testing.T) {
+	lib := &v1alpha1.MediaLibrary{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+	held := func(source string, started int64) *v1alpha1.Transcode {
+		return &v1alpha1.Transcode{ObjectMeta: metav1.ObjectMeta{Name: "a-" + source}, Spec: v1alpha1.TranscodeSpec{Library: "a", Source: "s/" + source},
+			Status: v1alpha1.TranscodeStatus{Phase: v1alpha1.PhaseHeld, StartTime: new(metav1.Unix(started, 0))}}
+	}
+	job, err := newFolderJob(&Options{}, lib, []*v1alpha1.Transcode{held("1", 10), held("2", 10), held("3", 10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := job.DeepCopy()
+	finished.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	for _, tc := range []struct {
+		name string
+		held *v1alpha1.Transcode
+		job  *batchv1.Job
+		want bool
+	}{
+		{"it runs", held("1", 10), job, true},
+		{"it runs, and a file was added", held("4", 10), job, true},
+		{"it has finished, and one file is still held", held("3", 10), finished, true},
+		{"it has finished, and the file was tried again", held("3", 20), finished, false},
+		{"it has finished, and a file was added", held("4", 10), finished, false},
+	} {
+		if got := hasFolderJob(lib, []*v1alpha1.Transcode{tc.held}, []batchv1.Job{*tc.job}); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+}
+
+func TestScanNoticesArrivingFiles(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	for name, f := range map[string]struct {
+		content string
+		age     time.Duration
+	}{
+		"old/1.mkv": {"content", 48 * time.Hour}, "young/s1/1.mkv": {"content", time.Hour}, "empty/1.mkv": {"", 48 * time.Hour},
+		"small/sample.mkv": {"x", 48 * time.Hour}, "other/1.txt": {"", time.Hour}, "top.mkv": {"content", time.Hour},
+	} {
+		p := filepath.Join(root, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(f.content), 0o644), os.Chtimes(p, now.Add(-f.age), now.Add(-f.age))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := scan(t.Context(), root, &v1alpha1.MediaLibrarySpec{Extensions: []string{"mkv"}, MinSize: new(resource.MustParse("5")),
+		MinAge: &metav1.Duration{Duration: 24 * time.Hour}}, nil, now, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.files) != 1 || !s.arriving["young"] || !s.arriving["empty"] || s.arriving["old"] || s.arriving["small"] || s.arriving["other"] {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestPublishedNeedsProof(t *testing.T) {
+	end := &batchv1.JobCondition{Type: batchv1.JobComplete, LastTransitionTime: metav1.Now()}
+	for _, tc := range []struct {
+		name   string
+		report convert.Report
+		want   v1alpha1.Phase
+	}{
+		{"published", convert.Report{Folder: &convert.FolderResult{}}, v1alpha1.PhaseSucceeded},
+		{"refused", convert.Report{Folder: &convert.FolderResult{Failed: map[string]string{"key": ""}}}, v1alpha1.PhaseFailed},
+		{"the pod is gone, and its report with it", convert.Report{}, v1alpha1.PhaseFailed},
+	} {
+		st := &v1alpha1.TranscodeStatus{Phase: v1alpha1.PhaseHeld, OutputBytes: 1}
+		published(st, tc.report, end, "key")
+		if st.Phase != tc.want || (st.Phase == v1alpha1.PhaseFailed) != (st.Message != "") {
+			t.Errorf("%s: %+v", tc.name, st)
+		}
 	}
 }
 

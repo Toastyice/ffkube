@@ -178,9 +178,12 @@ spec:
   by itself. But if only one file was converted and another one failed, that one waits, because alone it would look like
   the whole season. Retry the failed file, or remove it and its `Transcode`.
 - A suspended file does hold up its folder. To go on without it, move it out of the folder and delete its `Transcode`.
+- Files that are empty or younger than `minAge` hold up their folder, because they will be converted later. Files that
+  `exclude` or `minSize` leaves out do not.
 - ffkube cannot know of files that have not arrived yet. If a download arrives file by file, with long pauses, choose a
   longer `settleTime`, or let the download program move the complete folder.
-- If you go back to `File`, the next scan publishes all files that are held.
+- If you go back to `File`, the next scan publishes all files that are held, except suspended ones.
+- It is made for seasons. Folders with several thousand files are not supported.
 
 ## Which files are picked up
 

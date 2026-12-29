@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Toastyice/ffkube/internal/convert"
 )
@@ -33,7 +34,7 @@ func publishFolder(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	conv := &convert.Converter{Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	conv := &convert.Converter{Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), LockWait: 30 * time.Second}
 	res, err := conv.PublishFolder(ctx, f, fs.Args())
 	report := convert.Report{Folder: res}
 	if err != nil {
