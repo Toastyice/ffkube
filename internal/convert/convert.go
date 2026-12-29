@@ -55,6 +55,8 @@ type Converter struct {
 	// ScratchLimit is how many bytes a conversion may have in the scratch folder at
 	// the same time. 0 means no limit.
 	ScratchLimit int64
+	// LockWait is how long PublishFolder waits, in total, for files that another run has locked.
+	LockWait time.Duration
 	// Progress is called at every new stage and while encoding. Optional.
 	Progress func(Progress)
 
@@ -70,6 +72,9 @@ type Request struct {
 	Scratch string
 	// KeepOriginal leaves the source where it is.
 	KeepOriginal bool
+	// Hold leaves the result in the staging folder and the original in its place, until
+	// PublishFolder.
+	Hold bool
 	// ID tells requests for the same source apart, such as with two profiles. Runs with
 	// the same ID are attempts of one request: the next one goes on where the last one
 	// stopped, and does nothing if that was a success.
@@ -92,7 +97,9 @@ type Result struct {
 	SourceVideo string `json:"sourceVideo,omitempty"`
 	OutputVideo string `json:"outputVideo,omitempty"`
 	// Seconds is the whole run, AverageFPS only the encoding.
-	Seconds    float64  `json:"seconds"`
+	Seconds float64 `json:"seconds"`
+	// Held means that the result waits in the staging folder, see Request.Hold.
+	Held       bool     `json:"held,omitempty"`
 	Frames     int64    `json:"frames,omitempty"` // 0 if nothing was encoded
 	AverageFPS float64  `json:"averageFps,omitempty"`
 	CRF        int32    `json:"crf,omitempty"`  // 0 if the profile alone decided
@@ -239,7 +246,7 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	}
 	src := filepath.Join(req.Folders.Input, req.Source)
 	if done != nil {
-		c.Log.Info("finished an earlier, interrupted run", "output", done.Output)
+		c.Log.Info("an earlier run did the work", "output", done.Output, "held", done.waits())
 		if fi, err := os.Lstat(src); err != nil || done.isSource(fi) {
 			return done.result("resumed", done.Elapsed+time.Since(began)), nil
 		}
@@ -313,18 +320,18 @@ func (c *Converter) Convert(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	c.show(Progress{Stage: StagePublishing, Percent: 100})
+	st.Elapsed = time.Since(began)
 	if pl.Move && !req.KeepOriginal {
 		// Nothing was encoded, so the original itself is the output.
-		if err := job.move(st); err != nil {
-			return nil, err
-		}
-		return st.result(action, time.Since(began)), nil
+		st.Held = req.Hold
+		err = job.move(st)
+	} else {
+		err = job.stage(ctx, encoded, st, before.Mode().Perm())
 	}
-	st.Elapsed = time.Since(began)
-	if err := job.stage(ctx, encoded, st, before.Mode().Perm()); err != nil {
-		return nil, fmt.Errorf("stage output: %w", err)
+	if err == nil && !req.Hold {
+		err = job.finish(st)
 	}
-	if err := job.finish(st); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	return st.result(action, time.Since(began)), nil

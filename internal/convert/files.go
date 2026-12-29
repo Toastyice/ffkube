@@ -91,6 +91,9 @@ type state struct {
 	Links         uint64    `json:"links,omitempty"` // names of the staged file just before publishing
 	KeepOriginal  bool      `json:"keepOriginal,omitempty"`
 	Move          bool      `json:"move,omitempty"` // the original is the output
+	// Held is set while a file with Move waits for PublishFolder. If the original disappears
+	// then, somebody else took it. Later, it is a sign of success.
+	Held bool `json:"held,omitempty"`
 	// Done means that nothing is left to do. The state then only tells another run
 	// that the source is missing because of a success, see PruneRecords.
 	Done      bool     `json:"done,omitempty"`
@@ -116,12 +119,15 @@ func (s *state) result(action string, took time.Duration) *Result {
 		Action: action, Source: s.Source, Output: s.Output, Trash: s.Trash,
 		SourceBytes: s.SourceBytes, OutputBytes: s.OutputBytes,
 		SavedPercent: percentSaved(s.SourceBytes, s.OutputBytes),
-		VideoKept:    s.VideoKept, Seconds: took.Seconds(),
+		VideoKept:    s.VideoKept, Seconds: took.Seconds(), Held: s.waits(),
 		SourceVideo: s.SourceVideo, OutputVideo: s.OutputVideo,
 		Frames: s.Frames, AverageFPS: s.AverageFPS, CRF: s.CRF, VMAF: s.VMAF,
 		Dropped: s.Dropped, Warnings: s.Warnings,
 	}
 }
+
+// waits reports whether the result is complete, but not published.
+func (s *state) waits() bool { return !s.Done && !s.Published }
 
 // job owns the staging folder of one source file.
 type job struct {
@@ -132,6 +138,12 @@ type job struct {
 	dir     string
 	lock    *os.File
 }
+
+// errStaging means that somebody changed the staging folder. It is not Permanent, because
+// the files may come back, but no reason to hold up other files.
+var errStaging = errors.New("the staging folder was changed")
+
+var errLocked = errors.New("another run is converting this file")
 
 // jobKey is the name of the staging folder.
 func jobKey(source, id string) string {
@@ -167,7 +179,7 @@ func lockFile(path string) (*os.File, error) {
 		if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 			f.Close()
 			if errors.Is(err, unix.EWOULDBLOCK) {
-				return nil, errors.New("another run is converting this file")
+				return nil, errLocked
 			}
 			return nil, err
 		}
@@ -202,7 +214,7 @@ func (j *job) stage(ctx context.Context, encoded string, st *state, mode fs.File
 	}
 	n, err := copyFile(ctx, encoded, j.staged(), mode)
 	if err != nil {
-		return err
+		return fmt.Errorf("stage output: %w", err)
 	}
 	st.OutputBytes = n
 	return j.save(st)
@@ -242,17 +254,14 @@ func (j *job) isTrashed(st *state) bool {
 	return err == nil
 }
 
-// move publishes the original itself. The state only serves to tell a retry
-// that a missing source is a success.
+// move notes that the original itself is to be published. The state only serves to
+// tell a retry that a missing source is a success.
 func (j *job) move(st *state) error {
 	if err := errors.Join(os.RemoveAll(j.dir), os.MkdirAll(j.dir, 0o777)); err != nil {
 		return err
 	}
 	st.Move, st.OutputBytes = true, st.SourceBytes
-	if err := j.save(st); err != nil {
-		return err
-	}
-	return j.finish(st)
+	return j.save(st)
 }
 
 func (j *job) save(st any) error {
@@ -273,27 +282,37 @@ func (j *job) save(st any) error {
 // finish moves the original to the trash and publishes the staged file. It
 // can be repeated after an interruption at any point.
 func (j *job) finish(st *state) error {
+	missing, err := j.prepare(st)
+	if err == nil && missing {
+		err = j.link(st)
+	}
+	if err != nil {
+		return err
+	}
+	return j.complete(st)
+}
+
+// prepare does everything that comes before the new name in the output folder. It returns
+// whether that name is still missing.
+func (j *job) prepare(st *state) (missing bool, err error) {
 	src := filepath.Join(j.folders.Input, st.Source)
 	out := filepath.Join(j.folders.Output, st.Output)
 
 	if st.Move {
-		var err error
-		if fi, statErr := os.Lstat(src); statErr == nil && st.isSource(fi) {
-			err = publish(src, out)
-		} else if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
-			return statErr
+		fi, err := os.Lstat(src)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
 		}
-		if err != nil {
-			return errors.Join(err, os.RemoveAll(j.dir))
-		}
-		return j.cleanUp(st)
+		return err == nil && st.isSource(fi), nil
 	}
-
-	staged, err := os.Lstat(j.staged())
 	if st.Published {
-		return j.cleanUp(st) // the only thing that was missing
+		return false, nil // only the cleaning up was missing
+	}
+	staged, err := os.Lstat(j.staged())
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("%w: the finished file is missing from staging: %w", errStaging, err)
 	} else if err != nil {
-		return fmt.Errorf("the finished file is missing from staging: %w", err)
+		return false, err
 	}
 	// If out is the staged file itself, a previous run stopped just after
 	// publishing it. If the staged file has more names than before, somebody has already
@@ -302,44 +321,79 @@ func (j *job) finish(st *state) error {
 	existing, err := os.Lstat(out)
 	linked := err == nil && os.SameFile(staged, existing)
 	taken := st.Links > 0 && links(staged) > st.Links
-	if !linked && !taken {
-		// Check before touching the original.
-		if err := mustNotExist(out); err != nil {
-			return err
+	if linked || taken {
+		return false, nil
+	}
+	// Check before touching the original.
+	if err := mustNotExist(out); err != nil {
+		return false, err
+	}
+	if !st.KeepOriginal {
+		fi, err := os.Lstat(src)
+		if err == nil && st.isSource(fi) {
+			if err := j.trash(src, st); err != nil {
+				return false, err
+			}
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
 		}
-		if !st.KeepOriginal {
-			fi, err := os.Lstat(src)
-			if err == nil && st.isSource(fi) {
-				if err := j.trash(src, st); err != nil {
-					return err
-				}
-			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Otherwise it is already in the trash, and any file now at
+		// src is a newer one that this job must not touch.
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// link makes the file appear in the output folder. It notes the number of names just before
+// it adds one. Any later, or for several files at once, a backup tool would have time to add
+// one too, and the only result would count as published.
+func (j *job) link(st *state) error {
+	out := filepath.Join(j.folders.Output, st.Output)
+	if st.Move {
+		if st.Held {
+			st.Held = false
+			if err := j.save(st); err != nil {
 				return err
 			}
-			// Otherwise it is already in the trash, and any file now at
-			// src is a newer one that this job must not touch.
 		}
-		// Publish with a second name for the staged file. Unlike a rename,
-		// this never overwrites, also on NFS, and the staged file stays
-		// until the state says that it was published.
-		if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
-			return err
+		if err := publish(filepath.Join(j.folders.Input, st.Source), out); err != nil {
+			return errors.Join(err, os.RemoveAll(j.dir))
 		}
-		st.Links = links(staged)
+		return nil
+	}
+	// Publish with a second name for the staged file. Unlike a rename,
+	// this never overwrites, also on NFS, and the staged file stays
+	// until the state says that it was published.
+	staged, err := os.Lstat(j.staged())
+	if err != nil {
+		return err
+	}
+	st.Links = links(staged)
+	if err := j.save(st); err != nil {
+		return err
+	}
+	if err := os.Link(j.staged(), out); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			err = fmt.Errorf("%w: %s", ErrExists, out)
+		} else {
+			err = fmt.Errorf("publish: %w", err)
+		}
+		st.Links = 0 // no name was added, so the next attempt must not look for one
+		return errors.Join(err, j.save(st))
+	}
+	_ = syncDir(filepath.Dir(out))
+	return nil
+}
+
+// complete notes that the file is published, and cleans up.
+func (j *job) complete(st *state) error {
+	if !st.Move && !st.Published {
+		st.Published = true
 		if err := j.save(st); err != nil {
 			return err
 		}
-		if err := os.Link(j.staged(), out); err != nil {
-			if errors.Is(err, fs.ErrExist) {
-				return fmt.Errorf("%w: %s", ErrExists, out)
-			}
-			return fmt.Errorf("publish: %w", err)
-		}
-		_ = syncDir(filepath.Dir(out))
-	}
-	st.Published = true
-	if err := j.save(st); err != nil {
-		return err
 	}
 	return j.cleanUp(st)
 }
@@ -383,6 +437,28 @@ func (j *job) removeEmptyFolders() {
 // resume finishes an earlier run that had already staged its output. It
 // returns nil if there is nothing to resume.
 func (j *job) resume(req Request) (*state, error) {
+	st, err := j.load(req)
+	if err != nil || st == nil || st.Done {
+		return st, err
+	}
+	if req.Hold && !st.Published {
+		fi, err := os.Lstat(filepath.Join(j.folders.Input, st.Source))
+		if err == nil && st.isSource(fi) || errors.Is(err, fs.ErrNotExist) {
+			return st, nil
+		} else if err != nil {
+			return nil, err
+		}
+		// The original is in the trash and a newer version is here. That one needs the
+		// place in staging, so the old result cannot wait there.
+	}
+	if err := j.finish(st); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+// read returns what an earlier run has staged or completed, or nil.
+func (j *job) read() (*state, error) {
 	data, err := os.ReadFile(j.stateFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -391,15 +467,24 @@ func (j *job) resume(req Request) (*state, error) {
 	}
 	var st state
 	if err := json.Unmarshal(data, &st); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %s: %w", errStaging, j.stateFile(), err)
 	}
 	if st.Source != j.source || !filepath.IsLocal(st.Output) || (st.Trash != "" && !filepath.IsLocal(st.Trash)) {
-		return nil, fmt.Errorf("%s does not belong to this file", j.stateFile())
+		return nil, fmt.Errorf("%w: %s does not belong to this file", errStaging, j.stateFile())
+	}
+	return &st, nil
+}
+
+// load does the same as read, but removes what belongs to another version of the source.
+func (j *job) load(req Request) (*state, error) {
+	st, err := j.read()
+	if err != nil || st == nil {
+		return nil, err
 	}
 	fi, err := os.Lstat(filepath.Join(j.folders.Input, st.Source))
 	if st.Done {
 		if (errors.Is(err, fs.ErrNotExist) || st.KeepOriginal) && req.expects(st.SourceBytes, st.SourceModTime) {
-			return &st, nil
+			return st, nil
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
@@ -407,20 +492,20 @@ func (j *job) resume(req Request) (*state, error) {
 		// the record is about another version than the one to convert.
 		return nil, os.RemoveAll(j.dir)
 	}
+	if st.Held && errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s was to be moved unchanged, but somebody removed it", ErrGone, st.Source)
+	}
 	if err == nil && !st.isSource(fi) {
-		if !j.isTrashed(&st) && !st.Published {
+		if !j.isTrashed(st) && !st.Published {
 			// The source was replaced before it reached the trash, so the
 			// staged file belongs to a version that no longer exists.
 			return nil, os.RemoveAll(j.dir)
 		}
 	}
 	if fi, err := os.Lstat(j.staged()); err == nil && fi.Size() != st.OutputBytes {
-		return nil, fmt.Errorf("staged file has %d bytes, expected %d", fi.Size(), st.OutputBytes)
+		return nil, fmt.Errorf("%w: staged file has %d bytes, expected %d", errStaging, fi.Size(), st.OutputBytes)
 	}
-	if err := j.finish(&st); err != nil {
-		return nil, err
-	}
-	return &st, nil
+	return st, nil
 }
 
 func publish(from, to string) error {

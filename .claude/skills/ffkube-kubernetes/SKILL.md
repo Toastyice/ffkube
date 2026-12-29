@@ -171,8 +171,9 @@ because `ffkube-converter` also reads profiles without an API server. Change bot
 ## Slots
 
 `places.go` decides how many conversions a node takes. The queue (`places`, `placeFor`) and the scheduler (`assign`)
-must count the same way; change both together and run `TestPlaces` and `TestSeveralPerNode`. Every Job goes
-through `QueueReconciler.create`, which calls `assign`. A Job from another path would have no limit.
+must count the same way; change both together and run `TestPlaces` and `TestSeveralPerNode`. Every conversion
+goes through `QueueReconciler.create`, which calls `assign`. A Job from another path would have no limit. The only
+other Jobs are those of `folder.go`: the `LibraryReconciler` creates them, and they need no slot, because they only rename files.
 
 ## Claims and schedule
 

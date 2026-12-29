@@ -319,7 +319,8 @@ func candidates(all []v1alpha1.Transcode, jobs []batchv1.Job, libs map[string]*v
 	source := func(t *v1alpha1.Transcode) string { return t.Spec.Library + "/" + t.Spec.Source }
 	busy, results := map[string]bool{}, map[string]bool{}
 	for i := range all {
-		if hasJob[all[i].Name] && !all[i].Status.Phase.Finished() {
+		held := all[i].Status.Phase == v1alpha1.PhaseHeld // its name in the output is taken soon
+		if held || hasJob[all[i].Name] && !all[i].Status.Phase.Finished() {
 			busy[source(&all[i])] = true
 			results[resultOf(&all[i], libs[all[i].Spec.Library])] = true
 		}

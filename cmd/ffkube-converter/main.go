@@ -30,11 +30,14 @@ func usage(fs *flag.FlagSet) {
   ffkube-converter run --scratch DIR [--input NAME=FILE]... [--output DIR --staging DIR] -- FFMPEG-ARGUMENTS
   ffkube-converter publish --scratch DIR --output DIR --staging DIR
 
+  ffkube-converter publish-folder --input DIR --output DIR --staging DIR --trash DIR -- SOURCE...
+
 SOURCE is a file inside --input. Its path below --input is kept in --output.
 The four folders must be on the same filesystem and must not overlap.
 
 "run" starts ffmpeg in an empty folder below --scratch, without access to the network, and "publish" moves
-all files that it left there to --output. Both have their own --help.
+all files that it left there to --output. "publish-folder" publishes the results of several runs with --hold
+together. There, each SOURCE is a path below --input. All three have their own --help.
 
 After an interruption, run the same command again to finish the job.
 
@@ -54,6 +57,9 @@ func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "run" || os.Args[1] == "publish") {
 		os.Exit(runCommand(os.Args[1], os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "publish-folder" {
+		os.Exit(publishFolder(os.Args[2:]))
+	}
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -71,6 +77,7 @@ func run(args []string) int {
 		scratchMax  = fs.Int64("scratch-limit", 0, "stop if the result needs more than this many `bytes` in --scratch; 0 means no limit")
 		threads     = fs.Int("threads", 0, "encoder threads; 0 uses all available cores, up to the container's CPU limit")
 		keep        = fs.Bool("keep-original", false, "leave the source where it is")
+		hold        = fs.Bool("hold", false, "leave the result in --staging and the source in its place, until \"publish-folder\"")
 		id          = fs.String("id", "", "`name` of this request, if several convert the same source; a retry needs the same one")
 		retention   = fs.Duration("trash-retention", 0, "after a success, remove trash older than this; 0 keeps it")
 		progress    = fs.String("progress-addr", "", "serve progress as JSON on this `address`")
@@ -92,6 +99,9 @@ func run(args []string) int {
 	}
 	if *profilePath == "" || fs.NArg() != 1 {
 		return bad("--profile and exactly one SOURCE are required, see --help")
+	}
+	if *hold && (*keep || *id != "") {
+		return bad("--hold does not work with --keep-original or --id")
 	}
 	if *threads < 0 {
 		return bad("--threads must not be negative")
@@ -139,7 +149,7 @@ func run(args []string) int {
 		return bad(err)
 	}
 	req := convert.Request{
-		Profile: prof, Folders: folders, Source: rel, Scratch: *scratch, KeepOriginal: *keep, ID: *id,
+		Profile: prof, Folders: folders, Source: rel, Scratch: *scratch, KeepOriginal: *keep, Hold: *hold, ID: *id,
 		ExpectBytes: *expectBytes, ExpectMtime: *expectMtime,
 	}
 	var res *convert.Result
@@ -164,23 +174,29 @@ func run(args []string) int {
 	if err != nil {
 		return finish(err)
 	}
-	if *retention > 0 && !*dryRun {
-		removed, err := convert.PruneTrash(*trash, *retention, time.Now())
+	if !*dryRun {
+		prune(log, folders, *retention)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return finish(enc.Encode(shown))
+}
+
+// prune removes what is too old. The conversion was a success, so a problem here is only
+// a warning.
+func prune(log *slog.Logger, folders convert.Folders, retention time.Duration) {
+	if retention > 0 {
+		removed, err := convert.PruneTrash(folders.Trash, retention, time.Now())
 		if err != nil {
 			log.Warn("cannot empty the trash", "error", err)
 		} else if len(removed) > 0 {
 			log.Info("emptied old trash", "days", removed)
 		}
 	}
-	if !*dryRun {
-		if err := convert.PruneRecords(*staging, recordsFor, time.Now()); err != nil {
-			log.Warn("cannot remove old records", "error", err)
-		}
+	if err := convert.PruneRecords(folders.Staging, recordsFor, time.Now()); err != nil {
+		log.Warn("cannot remove old records", "error", err)
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return finish(enc.Encode(shown))
 }
 
 func finish(err error) int {

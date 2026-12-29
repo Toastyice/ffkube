@@ -206,6 +206,8 @@ func TestCandidates(t *testing.T) {
 		mk("running", "anime", "r", 9),
 		mk("replaced-while-running", "anime", "r", 8),
 		mk("same-result-as-running", "anime", "r.mp4", 8),
+		mk("held", "anime", "show/h.mkv", 9, func(t *v1alpha1.Transcode) { t.Status.Phase = v1alpha1.PhaseHeld }),
+		mk("same-result-as-held", "anime", "show/h.mp4", 9),
 		mk("same-name-elsewhere", "gameplay", "r.mp4", 1),
 		mk("twice-new-entry", "gameplay", "t", 2, func(t *v1alpha1.Transcode) { t.CreationTimestamp = metav1.Unix(200, 0) }),
 		mk("twice-old-entry", "gameplay", "t", 3, func(t *v1alpha1.Transcode) { t.CreationTimestamp = metav1.Unix(100, 0) }),

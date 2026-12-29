@@ -135,6 +135,11 @@ output folder within moments. If the converter published first and then crashed,
 the retry would find neither the output nor a sign of success, and would encode
 again. With the state file, a retry continues where the last run stopped.
 
+With `publish: Folder`, a conversion stops after step 6, and its Transcode is `Held`. When a scan finds that nothing is
+missing in a folder, the operator creates one Job for all its files. That Job first does step 7 for each file, and only
+then step 8 for all, so that the names appear within moments. It can be stopped anywhere and repeated. It takes no
+slot, because it only renames files, and waiting for a slot could take as long as another conversion.
+
 Trash is grouped by day, because moving a file keeps its old modification time.
 Old days are removed after a successful conversion.
 
