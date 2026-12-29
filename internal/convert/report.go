@@ -3,6 +3,7 @@ package convert
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 )
 
@@ -19,10 +20,12 @@ const (
 // Report is what a finished run tells the operator, through the container's
 // termination message.
 type Report struct {
-	Result    *Result  `json:"result,omitempty"`
-	Preview   *Preview `json:"preview,omitempty"` // instead of a result, with --dry-run
-	Error     string   `json:"error,omitempty"`
-	Permanent bool     `json:"permanent,omitempty"`
+	Result  *Result  `json:"result,omitempty"`
+	Preview *Preview `json:"preview,omitempty"` // instead of a result, with --dry-run
+	// Folder is set instead of a result by PublishFolder.
+	Folder    *FolderResult `json:"folder,omitempty"`
+	Error     string        `json:"error,omitempty"`
+	Permanent bool          `json:"permanent,omitempty"`
 }
 
 // Kubernetes cuts termination messages at 4096 bytes, which would leave
@@ -44,6 +47,9 @@ func (r Report) encode() ([]byte, error) {
 	}
 	if len(r.Error) > 1500 {
 		r.Error = r.Error[:1500] + "..."
+	}
+	if r.Folder != nil {
+		r.Folder = &FolderResult{Failed: maps.Clone(r.Folder.Failed)}
 	}
 	for {
 		data, err := json.Marshal(r)
@@ -68,6 +74,8 @@ func (r Report) encode() ([]byte, error) {
 			p.Reason = p.Reason[:len(p.Reason)/2]
 		} else if p != nil && p.Output != "" {
 			p.Output = ""
+		} else if f := r.Folder; f != nil && f.shorten() {
+			continue
 		} else if len(r.Error) > 0 {
 			r.Error = r.Error[:len(r.Error)/2]
 		} else {

@@ -18,6 +18,7 @@ spec:
   #   timeZone: Europe/Berlin
   #   windows: [{ start: "22:00", end: "06:00" }]
   priority: 10                  # before gameplay
+  # publish: Folder          # show a season to other programs only once all of it is converted
   # maxConversions: 2        # at most two files at once; the other nodes are for other libraries
 ---
 apiVersion: ffkube.io/v1alpha1

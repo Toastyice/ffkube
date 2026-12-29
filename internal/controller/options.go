@@ -68,6 +68,7 @@ const (
 	labelRole    = v1alpha1.Group + "/role"
 	roleEncoder  = "encoder"
 	labelMode    = v1alpha1.Group + "/mode" // of the library when the Job was created
+	labelHold    = v1alpha1.Group + "/hold" // the result waits for the others of its folder
 	labelArgs    = v1alpha1.Group + "/args" // the pod runs arguments of a user; for the NetworkPolicy in the chart
 
 	containerName = "convert"

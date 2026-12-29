@@ -3,6 +3,7 @@
 - [Everyday commands](#everyday-commands)
 - [See what would happen first](#see-what-would-happen-first)
 - [Folders](#folders)
+- [Publish a season as a whole](#publish-a-season-as-a-whole)
 - [Which files are picked up](#which-files-are-picked-up)
 - [Only at certain times](#only-at-certain-times)
 - [Only some nodes for a library](#only-some-nodes-for-a-library)
@@ -157,6 +158,29 @@ for ffkube. Write a folder the same way everywhere.
 Folders below the input folder are kept in the output and the trash. Once the
 last file of such a folder is converted, the empty folder is removed from the
 input. A folder that still holds anything, such as a subtitle file, stays.
+
+## Publish a season as a whole
+
+By default each file appears in the output as soon as it is converted. A program such as Sonarr may then find a
+single episode in the folder of a season pack, and take it for the whole season. This publishes a folder only once
+everything in it is converted:
+
+```yaml
+spec:
+  publish: Folder     # default: File
+```
+
+- A folder is one directly below `inputPath`, with everything in it. Files without a folder are published at once.
+- A converted file is `Held` until then, and its message says which file it waits for. Its original stays in the input
+  folder, and its result takes up space in the staging folder.
+- Then one small pod publishes all of them within moments. It does not wait for a free node, and it ignores `schedule`.
+- **A file that failed does not hold up the others.** They are published without it. After a successful retry, it follows
+  by itself. But if only one file was converted and another one failed, that one waits, because alone it would look like
+  the whole season. Retry the failed file, or remove it and its `Transcode`.
+- A suspended file does hold up its folder. To go on without it, move it out of the folder and delete its `Transcode`.
+- ffkube cannot know of files that have not arrived yet. If a download arrives file by file, with long pauses, choose a
+  longer `settleTime`, or let the download program move the complete folder.
+- If you go back to `File`, the next scan publishes all files that are held.
 
 ## Which files are picked up
 

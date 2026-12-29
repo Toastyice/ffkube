@@ -42,6 +42,9 @@ func newJob(o *Options, t *v1alpha1.Transcode, lib *v1alpha1.MediaLibrary, prof 
 	}
 	if report {
 		args = append(args, "--dry-run")
+	} else if lib.Spec.Publish == v1alpha1.PublishFolder && topFolder(t.Spec.Source) != "" {
+		args = append(args, "--hold")
+		labels[labelHold] = "true"
 	}
 	return o.conversionJob(conversion{
 		name: t.Name, namespace: t.Namespace, labels: labels, claim: claim, profile: prof, args: args,

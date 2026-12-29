@@ -21,6 +21,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	"github.com/Toastyice/ffkube/api/v1alpha1"
 	"github.com/Toastyice/ffkube/internal/convert"
@@ -93,6 +94,14 @@ func (r *TranscodeReconciler) idle(ctx context.Context, req ctrl.Request) (ctrl.
 	case t.Status.Phase.Finished():
 		left, expires := r.untilExpiry(&t, hasJob)
 		return ctrl.Result{RequeueAfter: left}, !expires || left > 0, nil
+	case t.Status.Phase == v1alpha1.PhaseHeld:
+		next := t.DeepCopy()
+		folder, err := r.folderJob(ctx, &t)
+		if err != nil || folder != nil && jobFinished(folder) != nil {
+			return ctrl.Result{}, false, err
+		}
+		err = r.whyHeld(ctx, next, folder)
+		return ctrl.Result{RequeueAfter: time.Minute}, err == nil && next.Status.Message == t.Status.Message, err
 	case t.Status.Phase == v1alpha1.PhasePending && !t.Spec.Suspend && !hasJob:
 		message, err := r.whyWaiting(ctx, &t)
 		return ctrl.Result{RequeueAfter: time.Minute}, err == nil && message == t.Status.Message, err
@@ -122,6 +131,9 @@ func (r *TranscodeReconciler) sync(ctx context.Context, t *v1alpha1.Transcode) (
 	st := &t.Status
 	if st.Phase.Finished() {
 		return r.expire(ctx, t)
+	}
+	if st.Phase == v1alpha1.PhaseHeld {
+		return r.held(ctx, t)
 	}
 	job, err := r.job(ctx, t)
 	if err != nil {
@@ -196,9 +208,6 @@ func (r *TranscodeReconciler) sameResult(ctx context.Context, t *v1alpha1.Transc
 		return "", err
 	}
 	for _, j := range jobs.Items {
-		if jobFinished(&j) != nil {
-			continue
-		}
 		var other v1alpha1.Transcode
 		var otherLib v1alpha1.MediaLibrary
 		if err := r.Get(ctx, client.ObjectKeyFromObject(&j), &other); client.IgnoreNotFound(err) != nil {
@@ -206,6 +215,9 @@ func (r *TranscodeReconciler) sameResult(ctx context.Context, t *v1alpha1.Transc
 		}
 		if err := r.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: other.Spec.Library}, &otherLib); client.IgnoreNotFound(err) != nil {
 			return "", err
+		}
+		if jobFinished(&j) != nil && other.Status.Phase != v1alpha1.PhaseHeld {
+			continue
 		}
 		if other.Name != "" && other.Name != t.Name && resultOf(&other, &otherLib) == resultOf(t, lib) {
 			return other.Spec.Source, nil
@@ -398,6 +410,10 @@ func finish(ctx context.Context, live client.Reader, st *v1alpha1.TranscodeStatu
 		return nil
 	}
 	st.Phase = v1alpha1.PhaseSucceeded
+	// A retry may find that the file was published already.
+	if job.Labels[labelHold] != "" && (report.Result == nil || report.Result.Held) {
+		st.Phase = v1alpha1.PhaseHeld
+	}
 	st.ProgressPercent = 100
 	if res := report.Result; res != nil {
 		st.Action, st.Output, st.Trash = res.Action, res.Output, res.Trash
@@ -548,5 +564,6 @@ func (r *TranscodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("transcode").
 		For(&v1alpha1.Transcode{}).
 		Owns(&batchv1.Job{}).
+		Watches(&batchv1.Job{}, handler.EnqueueRequestsFromMapFunc(filesOfFolderJob)).
 		Complete(r)
 }

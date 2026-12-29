@@ -56,6 +56,14 @@ type MediaLibrarySpec struct {
 	StagingPath string    `json:"stagingPath"`
 	Trash       TrashSpec `json:"trash"`
 
+	// Publish Folder publishes all files of a folder together, once each is converted. A
+	// folder is one directly below the input folder, with everything in it. Other
+	// programs then never see half of a season. Until then the originals stay where they are,
+	// and the results need space in the staging folder. Files that failed do not hold up the
+	// others, unless only one is left. Files without a folder are published at once, as all are with File.
+	// +kubebuilder:default=File
+	Publish PublishMode `json:"publish,omitempty"`
+
 	// Extensions to pick up, without a dot and in any case.
 	// +kubebuilder:validation:MinItems=1
 	Extensions []string `json:"extensions"`
@@ -136,6 +144,14 @@ type LibraryMode string
 const (
 	ModeReport  LibraryMode = "Report"
 	ModeConvert LibraryMode = "Convert"
+)
+
+// +kubebuilder:validation:Enum=File;Folder
+type PublishMode string
+
+const (
+	PublishFile   PublishMode = "File"
+	PublishFolder PublishMode = "Folder"
 )
 
 type ProfileRef struct {

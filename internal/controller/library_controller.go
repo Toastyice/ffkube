@@ -137,6 +137,10 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 	if err := r.queue(ctx, lib, found.files); err != nil {
 		return "", "", err
 	}
+	refused, err := r.publishFolders(ctx, lib, found.files)
+	if err != nil {
+		return "", "", err
+	}
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs, client.InNamespace(lib.Namespace), client.MatchingLabels{labelLibrary: lib.Name}, client.UnsafeDisableDeepCopy); err != nil {
 		return "", "", err
@@ -152,7 +156,7 @@ func (r *LibraryReconciler) sync(ctx context.Context, lib *v1alpha1.MediaLibrary
 		// Not in each Transcode either, for the same reason.
 		message = fmt.Sprintf("scanning, %d running and maxConversions is %d", running, lib.Spec.MaxConversions)
 	}
-	return "Scanning", message + found.message(), nil
+	return "Scanning", message + found.message() + refused, nil
 }
 
 // outdated finds entries whose file was removed or replaced, and reports of a
@@ -177,15 +181,19 @@ func (r *LibraryReconciler) queue(ctx context.Context, lib *v1alpha1.MediaLibrar
 		known[t.Name] = true
 	}
 	present := make(map[string]bool, len(found))
+	sources := make(map[string]bool, len(found))
 	for _, f := range found {
-		present[f.name(lib.Name)] = true
+		present[f.name(lib.Name)], sources[f.Source] = true, true
 	}
 
 	// This comes before adding new entries, so that an old and a new version
 	// of one file do not wait side by side.
 	for i := range existing.Items {
 		t := &existing.Items[i]
-		if !outdated(t, present[t.Name], lib.Spec.Mode) {
+		// A held file has started, but its original is still in the input folder. Without one,
+		// it is just being published.
+		replaced := t.Status.Phase == v1alpha1.PhaseHeld && !present[t.Name] && sources[t.Spec.Source]
+		if !replaced && !outdated(t, present[t.Name], lib.Spec.Mode) {
 			continue
 		}
 		// The resource version makes this fail if it was started meanwhile,

@@ -321,6 +321,7 @@ spec:
                 - Pending
                 - Running
                 - Suspended
+                - Held
                 - Succeeded
                 - Failed
                 - Reported
@@ -366,8 +367,9 @@ spec:
                 format: date-time
                 type: string
               trash:
-                description: Trash is where the original is, relative to the trash
-                  folder.
+                description: |-
+                  Trash is where the original is, relative to the trash folder. It is empty after
+                  publish: Folder, where the original is below the day of completionTime.
                 type: string
               videoKept:
                 description: VideoKept means re-encoding was not worth it.

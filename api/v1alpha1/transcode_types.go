@@ -55,13 +55,16 @@ type TranscodeSpec struct {
 	Suspend bool `json:"suspend,omitempty"`
 }
 
-// +kubebuilder:validation:Enum=Pending;Running;Suspended;Succeeded;Failed;Reported
+// +kubebuilder:validation:Enum=Pending;Running;Suspended;Held;Succeeded;Failed;Reported
 type Phase string
 
 const (
 	PhasePending   Phase = "Pending"
 	PhaseRunning   Phase = "Running"
 	PhaseSuspended Phase = "Suspended"
+	// PhaseHeld means that the file is converted and waits for others, see
+	// MediaLibrarySpec.Publish.
+	PhaseHeld      Phase = "Held"
 	PhaseSucceeded Phase = "Succeeded"
 	PhaseFailed    Phase = "Failed"
 	// PhaseReported means that the library only reports, and has done so.
@@ -88,7 +91,8 @@ type TranscodeStatus struct {
 	Action string `json:"action,omitempty"`
 	// Output is relative to the library's output folder.
 	Output string `json:"output,omitempty"`
-	// Trash is where the original is, relative to the trash folder.
+	// Trash is where the original is, relative to the trash folder. It is empty after
+	// publish: Folder, where the original is below the day of completionTime.
 	Trash        string `json:"trash,omitempty"`
 	OutputBytes  int64  `json:"outputBytes,omitempty"`
 	SavedPercent int32  `json:"savedPercent,omitempty"`
